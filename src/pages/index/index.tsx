@@ -1,41 +1,62 @@
-/**
- * 样式强约束（兴趣卡落地页主应用）：
- * 布局、间距、字号、圆角、阴影、颜色等静态视觉必须优先使用 TailwindCSS className；
- * 禁止用成片内联 style 或页面级 SCSS/CSS 承接可用 Tailwind 表达的样式。
- * 内联 style 仅用于运行时动态值（接口背景图、主题色 token、动态定位/尺寸）或必要 Taro 补丁。
- * 禁止固定 px 的 Tailwind 任意值（如 w-[340px]、text-[14px]）；优先 text-xs/sm/base/lg 等标准字号类。
- */
-import { View, Text, Image } from '@tarojs/components'
-import { useState } from 'react'
+// 布局原型。沿用卡面的画法，不启动游戏。
+import { useEffect, useState } from 'react'
+import { Canvas, Text, View } from '@tarojs/components'
+import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
-import emptyImage from '@/assets/empty.png'
+import {
+  initialPanel, preparePanel, selectKey, type PanelCanvas,
+} from '../../../opencard/src/pages/index/prototype-mecha'
 
 export default function Index() {
-  const [emptyImageFailed, setEmptyImageFailed] = useState(false)
+  const [panel, setPanel] = useState(initialPanel)
+  const [display, setDisplay] = useState<ReturnType<typeof preparePanel>>()
+  const [ready, setReady] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useReady(() => setReady(true))
+  useDidShow(() => setVisible(true))
+  useDidHide(() => { setVisible(false); setDisplay(undefined) })
+
+  useEffect(() => {
+    if (!ready || !visible) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    setFailed(false)
+    function measure(attempt = 0) {
+      const query = Taro.createSelectorQuery()
+      query.select('#mecha').fields({ node: true, size: true })
+      query.exec(result => {
+        if (stopped) return
+        const info = result?.[0] as PanelCanvas | undefined
+        if (!info?.node || !info.width || !info.height) {
+          if (attempt < 6) timer = setTimeout(() => measure(attempt + 1), 150)
+          else setFailed(true)
+          return
+        }
+        try {
+          setDisplay(preparePanel(info))
+        } catch {
+          setFailed(true)
+        }
+      })
+    }
+    measure()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [ready, visible])
+
+  useEffect(() => { display?.draw(panel) }, [display, panel])
 
   return (
-    <View className="flex min-h-screen flex-col px-8">
+    <View className="flex h-screen flex-col bg-[#030e25]">
       <CustomNavSpace />
-      <View className="flex flex-1 items-center justify-center">
-        <View className="flex w-full flex-col items-center text-center">
-          {emptyImageFailed ? (
-            <View className="mb-2 flex h-[4.6rem] w-[4.6rem] items-center justify-center bg-neutral-100">
-              <Text className="text-sm text-neutral-400">暂无图片</Text>
-            </View>
-          ) : (
-            <Image
-              src={emptyImage}
-              mode="aspectFit"
-              className="mb-2 h-[4.6rem] w-[4.6rem]"
-              onError={() => setEmptyImageFailed(true)}
-            />
-          )}
-          <Text className="block text-base font-normal leading-6 text-neutral-500">
-            这是一个空白的兴趣卡落地页示意
-          </Text>
-          <Text className="block text-base font-normal leading-6 text-neutral-500">
-            你可以继续描述对兴趣卡落地页的需求～
-          </Text>
+      <View className="flex min-h-0 flex-1 items-center justify-center px-4 pb-8">
+        <View className="relative h-[116vw] max-h-full w-full max-w-[26rem]">
+          <Canvas className="h-full w-full" type="2d" id="mecha" />
+          {failed && <Text className="absolute inset-x-0 top-1/2 text-center text-white">画面加载失败，请重新打开</Text>}
+          {display?.keys.map(({ label, style, value }) => value !== null && (
+            <View key={label} ariaLabel={label} style={style} className="absolute z-10"
+              onClick={() => setPanel(current => selectKey(current, value, 120))} />
+          ))}
         </View>
       </View>
     </View>

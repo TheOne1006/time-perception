@@ -7,9 +7,9 @@
   "DataFetchMode": "dynamic",
   "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7703969601052379938_ext/ba2ef9c2f076.png",
   "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
-  "Button": "前往落地页",
-  "RecommendReasonPrefix": "初始",
-  "RecommendReasonSuffix": "兴趣卡",
+  "Button": "查看表盘",
+  "RecommendReasonPrefix": "挑战",
+  "RecommendReasonSuffix": "时间感知",
   "PrimaryColor": "#093534",
   "ContentInfoList": [
     {
