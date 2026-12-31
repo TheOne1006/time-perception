@@ -51,6 +51,7 @@ jobs:
         run: |
           pnpm --dir opencard run build
           pnpm run build
+          pnpm run build:tt
           pnpm run check-routes
           test -s opencard/dist/app.json
           test -s dist-tt/app.json
