@@ -1,24 +1,39 @@
-// 布局原型。「开始」只打开落地页，方便对比两个尺寸。
-import { useEffect, useRef, useState } from 'react'
-import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
+import { useEffect, useState } from 'react'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
-import { initialPanel, preparePanel, selectKey, type PanelCanvas } from './prototype-mecha'
+import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
+import { useGameController } from '../../../../shared/time-perception/use-game-controller'
 import './index.css'
 
 export default function IndexPage() {
-  const [panel, setPanel] = useState(initialPanel)
-  const changedAt = useRef(0)
+  const {
+    state,
+    handleAction,
+    handleDialTouchStart,
+    handleDialTouchMove,
+    handleDialTouchEnd,
+    resetToInitial,
+  } = useGameController('card')
+
   const [taro, setTaro] = useState<openCardTaro>()
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
-  const [display, setDisplay] = useState<ReturnType<typeof preparePanel>>()
+  const [renderer, setRenderer] = useState<PanelRenderer>()
   const [failed, setFailed] = useState(false)
 
-  useCardTaro(api => { setTaro(api) })
+  useCardTaro(api => {
+    setTaro(api)
+  })
   useReady(() => setReady(true))
-  useDidShow(() => setVisible(true))
-  useDidHide(() => { setVisible(false); setDisplay(undefined) })
+  useDidShow(() => {
+    resetToInitial()
+    setVisible(true)
+  })
+  useDidHide(() => {
+    setVisible(false)
+    setRenderer(undefined)
+    resetToInitial()
+  })
 
   useEffect(() => {
     if (!taro || !ready || !visible) return
@@ -27,7 +42,8 @@ export default function IndexPage() {
     let timer: ReturnType<typeof setTimeout>
     let observer: ReturnType<openCardTaro['createIntersectionObserver']> | undefined
     setFailed(false)
-    // 预加载时卡槽可以是 0×0，等进入视口再按真实尺寸画。
+
+    // 预加载时卡槽可能为 0×0，等进入视口再按真实尺寸初始化画布。
     function measure(attempt = 0) {
       if (!taro || stopped) return
       pending = false
@@ -53,19 +69,22 @@ export default function IndexPage() {
               observer?.observe('#mecha', ({ intersectionRatio = 0 }) => {
                 if (pending && intersectionRatio > 0) measure()
               })
-            } catch { /* 旧宿主使用上面的延迟复查 */ }
+            } catch {
+              /* 旧宿主使用上面的延迟复查 */
+            }
           }
           return
         }
         observer?.disconnect()
         try {
-          setDisplay(preparePanel(info))
+          setRenderer(createPanelRenderer(info))
           setFailed(false)
         } catch {
           setFailed(true)
         }
       })
     }
+
     measure()
     return () => {
       stopped = true
@@ -74,36 +93,39 @@ export default function IndexPage() {
     }
   }, [taro, ready, visible])
 
-  useEffect(() => { display?.draw(panel) }, [display, panel])
+  useEffect(() => {
+    renderer?.render(state)
+  }, [renderer, state])
 
-  async function openPanel() {
-    if (!taro) return
-    const query = changedAt.current
-      ? `?bomb=${Number(panel.bomb)}&seconds=${panel.seconds}&t=${changedAt.current}`
-      : ''
-    try {
-      await navigateToMiniProgram(taro, { path: 'pages/index/index' + query })
-    } catch (error) {
-      console.error('打开表盘失败', error)
-    }
-  }
+  const hitZones = renderer?.getHitZones(state) ?? []
 
   return (
     <View className="widget-root">
       <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {failed && <Text className="mecha-error">画面加载失败，请重新打开</Text>}
-        {display?.keys.map(({ label, style, value }) => (
-          <View key={label} className="mecha-key" ariaLabel={label} style={style}
-            onClick={() => {
-              if (value === null) {
-                void openPanel()
-                return
-              }
-              changedAt.current = Date.now()
-              setPanel(current => selectKey(current, value, 90))
-            }} />
-        ))}
+        {hitZones.map(({ id, label, style, action }) =>
+          action.type === 'dial' ? (
+            <View
+              key={id}
+              className="mecha-key"
+              ariaLabel={label}
+              style={style}
+              onTouchStart={event => handleDialTouchStart(event.touches?.[0])}
+              onTouchMove={event => handleDialTouchMove(event.touches?.[0])}
+              onTouchEnd={handleDialTouchEnd}
+              onTouchCancel={handleDialTouchEnd}
+            />
+          ) : (
+            <View
+              key={id}
+              className="mecha-key"
+              ariaLabel={label}
+              style={style}
+              onClick={() => handleAction(action)}
+            />
+          ),
+        )}
       </View>
     </View>
   )

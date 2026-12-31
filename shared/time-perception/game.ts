@@ -1,0 +1,290 @@
+import {
+  CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
+  CHALLENGE_VISIBLE_WINDOW_MS,
+  RATING_RULES,
+  SURFACE_CONFIG,
+  type GameMode,
+  type GamePhase,
+  type RatingRule,
+  type Surface,
+} from './config'
+
+export interface ChallengeResult {
+  readonly actualCents: number
+  readonly actualSecondsText: string
+  readonly diffCents: number
+  readonly absDiffCents: number
+  readonly isPerfect: boolean
+  readonly deviationText: string
+  readonly rating: RatingRule
+}
+
+export interface GameState {
+  readonly surface: Surface
+  readonly minSeconds: number
+  readonly maxSeconds: number
+  readonly mode: GameMode
+  readonly phase: GamePhase
+  readonly targetSeconds: number
+  readonly startedAtMs: number | null
+  readonly accumulatedMs: number
+  readonly displayMs: number
+  readonly isReadoutHidden: boolean
+  readonly result: ChallengeResult | null
+}
+
+export type DisplaySpec =
+  | { readonly kind: 'digits'; readonly text: string; readonly narrowHundreds: boolean }
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'exploded'; readonly text: string }
+
+export type PrimaryButtonLabel = '开始' | '停止' | '暂停' | '继续' | '重置'
+
+export function createInitialState(surface: Surface): GameState {
+  const cfg = SURFACE_CONFIG[surface]
+  return {
+    surface,
+    minSeconds: cfg.minSeconds,
+    maxSeconds: cfg.maxSeconds,
+    mode: 'challenge',
+    phase: 'idle',
+    targetSeconds: cfg.defaultSeconds,
+    startedAtMs: null,
+    accumulatedMs: 0,
+    displayMs: 0,
+    isReadoutHidden: false,
+    result: null,
+  }
+}
+
+export function formatCents(cents: number): string {
+  const safe = Math.max(0, Math.round(cents))
+  const whole = Math.floor(safe / 100)
+  const frac = safe % 100
+  return `${String(whole).padStart(2, '0')}.${String(frac).padStart(2, '0')}`
+}
+
+export function evaluateChallenge(actualMs: number, targetSeconds: number): ChallengeResult {
+  const actualCents = Math.max(0, Math.round(Math.max(0, actualMs) / 10))
+  const targetCents = targetSeconds * 100
+  const diffCents = actualCents - targetCents
+  const absDiffCents = Math.abs(diffCents)
+  const rating = RATING_RULES.find(rule => absDiffCents <= rule.maxDiffCents) ?? RATING_RULES[RATING_RULES.length - 1]
+  const isPerfect = absDiffCents === 0
+
+  let deviationText = '完美命中'
+  if (diffCents < 0) {
+    deviationText = `早了 ${(absDiffCents / 100).toFixed(2)} 秒`
+  } else if (diffCents > 0) {
+    deviationText = `晚了 ${(absDiffCents / 100).toFixed(2)} 秒`
+  }
+
+  return {
+    actualCents,
+    actualSecondsText: formatCents(actualCents),
+    diffCents,
+    absDiffCents,
+    isPerfect,
+    deviationText,
+    rating,
+  }
+}
+
+export function selectMode(state: GameState, mode: GameMode): GameState {
+  if (state.phase !== 'idle' || state.mode === mode) return state
+  return { ...state, mode }
+}
+
+export function setTargetSeconds(state: GameState, nextSeconds: number): GameState {
+  if (state.phase !== 'idle' || !Number.isFinite(nextSeconds)) return state
+  const clamped = Math.max(state.minSeconds, Math.min(state.maxSeconds, Math.round(nextSeconds)))
+  if (clamped === state.targetSeconds) return state
+  return { ...state, targetSeconds: clamped }
+}
+
+export function adjustTargetSeconds(state: GameState, deltaSeconds: number): GameState {
+  return setTargetSeconds(state, state.targetSeconds + deltaSeconds)
+}
+
+export function resetRound(state: GameState): GameState {
+  if (state.phase === 'idle') return state
+  return {
+    ...state,
+    phase: 'idle',
+    startedAtMs: null,
+    accumulatedMs: 0,
+    displayMs: 0,
+    isReadoutHidden: false,
+    result: null,
+  }
+}
+
+export function pressPrimary(state: GameState, nowMs: number): GameState {
+  if (state.phase === 'idle') {
+    if (state.mode === 'challenge') {
+      const hidden = state.targetSeconds <= CHALLENGE_VISIBLE_THRESHOLD_SECONDS
+      return {
+        ...state,
+        phase: 'running',
+        startedAtMs: nowMs,
+        accumulatedMs: 0,
+        displayMs: 0,
+        isReadoutHidden: hidden,
+        result: null,
+      }
+    }
+    return {
+      ...state,
+      phase: 'running',
+      startedAtMs: nowMs,
+      accumulatedMs: 0,
+      displayMs: 0,
+      isReadoutHidden: true,
+      result: null,
+    }
+  }
+
+  if (state.phase === 'running') {
+    const segMs = state.startedAtMs === null ? 0 : Math.max(0, nowMs - state.startedAtMs)
+    if (state.mode === 'challenge') {
+      const result = evaluateChallenge(segMs, state.targetSeconds)
+      return {
+        ...state,
+        phase: 'result',
+        startedAtMs: null,
+        accumulatedMs: segMs,
+        displayMs: result.actualCents * 10,
+        isReadoutHidden: false,
+        result,
+      }
+    }
+
+    const totalElapsedMs = state.accumulatedMs + segMs
+    const totalTargetMs = state.targetSeconds * 1000
+    if (totalElapsedMs >= totalTargetMs) {
+      return {
+        ...state,
+        phase: 'exploded',
+        startedAtMs: null,
+        accumulatedMs: totalTargetMs,
+        displayMs: 0,
+        isReadoutHidden: false,
+        result: null,
+      }
+    }
+
+    return {
+      ...state,
+      phase: 'paused',
+      startedAtMs: null,
+      accumulatedMs: totalElapsedMs,
+      displayMs: 0,
+      isReadoutHidden: true,
+      result: null,
+    }
+  }
+
+  if (state.phase === 'paused') {
+    return {
+      ...state,
+      phase: 'running',
+      startedAtMs: nowMs,
+      isReadoutHidden: true,
+    }
+  }
+
+  return resetRound(state)
+}
+
+export function tick(state: GameState, nowMs: number): GameState {
+  if (state.phase !== 'running' || state.startedAtMs === null) return state
+  const segMs = Math.max(0, nowMs - state.startedAtMs)
+
+  if (state.mode === 'challenge') {
+    if (state.targetSeconds <= CHALLENGE_VISIBLE_THRESHOLD_SECONDS) {
+      return state
+    }
+    if (segMs >= CHALLENGE_VISIBLE_WINDOW_MS) {
+      if (state.isReadoutHidden) return state
+      return {
+        ...state,
+        displayMs: CHALLENGE_VISIBLE_WINDOW_MS,
+        isReadoutHidden: true,
+      }
+    }
+    const quantizedMs = Math.floor(segMs / 10) * 10
+    if (!state.isReadoutHidden && state.displayMs === quantizedMs) return state
+    return {
+      ...state,
+      displayMs: quantizedMs,
+      isReadoutHidden: false,
+    }
+  }
+
+  const totalElapsedMs = state.accumulatedMs + segMs
+  const totalTargetMs = state.targetSeconds * 1000
+  if (totalElapsedMs >= totalTargetMs) {
+    return {
+      ...state,
+      phase: 'exploded',
+      startedAtMs: null,
+      accumulatedMs: totalTargetMs,
+      displayMs: 0,
+      isReadoutHidden: false,
+      result: null,
+    }
+  }
+
+  return state
+}
+
+export function getRemainingBombMs(state: GameState, nowMs: number): number | null {
+  if (state.mode !== 'bomb') return null
+  const totalTargetMs = state.targetSeconds * 1000
+  if (state.phase === 'paused') {
+    return Math.max(0, totalTargetMs - state.accumulatedMs)
+  }
+  if (state.phase === 'running' && state.startedAtMs !== null) {
+    const segMs = Math.max(0, nowMs - state.startedAtMs)
+    return Math.max(0, totalTargetMs - state.accumulatedMs - segMs)
+  }
+  return null
+}
+
+export function getPrimaryLabel(state: GameState): PrimaryButtonLabel {
+  if (state.phase === 'idle') return '开始'
+  if (state.phase === 'running') return state.mode === 'challenge' ? '停止' : '暂停'
+  if (state.phase === 'paused') return '继续'
+  return '重置'
+}
+
+export function getDisplaySpec(state: GameState): DisplaySpec {
+  if (state.phase === 'exploded') {
+    return { kind: 'exploded', text: '00.00' }
+  }
+  if (state.phase === 'running' || state.phase === 'paused') {
+    if (state.isReadoutHidden) {
+      return { kind: 'hidden' }
+    }
+    const text = formatCents(Math.floor(state.displayMs / 10))
+    return {
+      kind: 'digits',
+      text,
+      narrowHundreds: text.length === 6 && text[0] === '1',
+    }
+  }
+  if (state.phase === 'result' && state.result) {
+    const text = state.result.actualSecondsText
+    return {
+      kind: 'digits',
+      text,
+      narrowHundreds: text.length === 6 && text[0] === '1',
+    }
+  }
+  const text = formatCents(state.targetSeconds * 100)
+  return {
+    kind: 'digits',
+    text,
+    narrowHundreds: text.length === 6 && text[0] === '1',
+  }
+}

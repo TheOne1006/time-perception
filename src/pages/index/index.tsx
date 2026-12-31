@@ -1,40 +1,42 @@
-// 布局原型。沿用卡面的画法，不启动游戏。
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Canvas, Text, View } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
-import {
-  initialPanel, preparePanel, selectKey, type PanelCanvas,
-} from '../../../opencard/src/pages/index/prototype-mecha'
+import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
+import { useGameController } from '../../../shared/time-perception/use-game-controller'
 
 export default function Index() {
-  const [panel, setPanel] = useState(initialPanel)
-  const changedAt = useRef(0)
-  const [display, setDisplay] = useState<ReturnType<typeof preparePanel>>()
+  const {
+    state,
+    handleAction,
+    handleDialTouchStart,
+    handleDialTouchMove,
+    handleDialTouchEnd,
+    resetToInitial,
+  } = useGameController('landing')
+
+  const [renderer, setRenderer] = useState<PanelRenderer>()
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [failed, setFailed] = useState(false)
+
   useReady(() => setReady(true))
   useDidShow(() => {
+    resetToInitial()
     setVisible(true)
-    try {
-      const { bomb, seconds, t } = Taro.getEnterOptionsSync().query ?? {}
-      const duration = Number(seconds)
-      const time = Number(t)
-      if ((bomb === '0' || bomb === '1') && Number.isInteger(duration) && duration >= 1 && duration <= 90
-        && Number.isSafeInteger(time) && time > changedAt.current) {
-        changedAt.current = time
-        setPanel({ bomb: bomb === '1', seconds: duration })
-      }
-    } catch { /* 直接预览或旧宿主没有入口参数时保留当前读数。 */ }
   })
-  useDidHide(() => { setVisible(false); setDisplay(undefined) })
+  useDidHide(() => {
+    setVisible(false)
+    setRenderer(undefined)
+    resetToInitial()
+  })
 
   useEffect(() => {
     if (!ready || !visible) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     setFailed(false)
+
     function measure(attempt = 0) {
       const query = Taro.createSelectorQuery()
       query.select('#mecha').fields({ node: true, size: true })
@@ -47,17 +49,26 @@ export default function Index() {
           return
         }
         try {
-          setDisplay(preparePanel(info))
+          setRenderer(createPanelRenderer(info))
+          setFailed(false)
         } catch {
           setFailed(true)
         }
       })
     }
+
     measure()
-    return () => { stopped = true; clearTimeout(timer) }
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   }, [ready, visible])
 
-  useEffect(() => { display?.draw(panel) }, [display, panel])
+  useEffect(() => {
+    renderer?.render(state)
+  }, [renderer, state])
+
+  const hitZones = renderer?.getHitZones(state) ?? []
 
   return (
     <View className="flex h-screen flex-col bg-[#030e25]">
@@ -66,13 +77,28 @@ export default function Index() {
         <View className="relative h-[116vw] max-h-full w-full max-w-[26rem]">
           <Canvas className="h-full w-full" type="2d" id="mecha" />
           {failed ? <Text className="absolute inset-x-0 top-1/2 text-center text-white">画面加载失败，请重新打开</Text> : null}
-          {display?.keys.map(({ label, style, value }) => value !== null && (
-            <View key={label} ariaLabel={label} style={style} className="absolute z-10"
-              onClick={() => {
-                changedAt.current = Date.now()
-                setPanel(current => selectKey(current, value, 120))
-              }} />
-          ))}
+          {hitZones.map(({ id, label, style, action }) =>
+            action.type === 'dial' ? (
+              <View
+                key={id}
+                ariaLabel={label}
+                style={style}
+                className="absolute z-10"
+                onTouchStart={event => handleDialTouchStart(event.touches?.[0])}
+                onTouchMove={event => handleDialTouchMove(event.touches?.[0])}
+                onTouchEnd={handleDialTouchEnd}
+                onTouchCancel={handleDialTouchEnd}
+              />
+            ) : (
+              <View
+                key={id}
+                ariaLabel={label}
+                style={style}
+                className="absolute z-10"
+                onClick={() => handleAction(action)}
+              />
+            ),
+          )}
         </View>
       </View>
     </View>

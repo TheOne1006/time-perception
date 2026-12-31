@@ -14,7 +14,7 @@
     "noUnusedParameters": false,
     "strictNullChecks": true,
     "sourceMap": true,
-    "rootDir": ".",
+    "rootDir": "..",
     "jsx": "react-jsx",
     "allowJs": true,
     "resolveJsonModule": true,
@@ -23,6 +23,6 @@
       "node_modules/@types"
     ]
   },
-  "include": ["./src", "./types", "./config", "./card-data"],
+  "include": ["./src", "../shared", "./types", "./config", "./card-data"],
   "compileOnSave": false
 }

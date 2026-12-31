@@ -27,7 +27,7 @@
       "@/components/sar-game": ["types/components-sar-game.d.ts"]
     }
   },
-  "include": ["./src", "./types", "./config"],
+  "include": ["./src", "./shared", "./types", "./config"],
   "exclude": ["./src/components/sar-game/**/*"],
   "compileOnSave": false
 }
