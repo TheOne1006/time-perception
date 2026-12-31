@@ -1,5 +1,6 @@
-// 布局原型。卡面只预览选中态和目标读数，落地页由宿主按钮打开。
-import { useEffect, useState } from 'react'
+// 布局原型。「开始」只打开落地页，方便对比两个尺寸。
+import { useEffect, useRef, useState } from 'react'
+import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { initialPanel, preparePanel, selectKey, type PanelCanvas } from './prototype-mecha'
@@ -7,6 +8,7 @@ import './index.css'
 
 export default function IndexPage() {
   const [panel, setPanel] = useState(initialPanel)
+  const changedAt = useRef(0)
   const [taro, setTaro] = useState<openCardTaro>()
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -74,14 +76,33 @@ export default function IndexPage() {
 
   useEffect(() => { display?.draw(panel) }, [display, panel])
 
+  async function openPanel() {
+    if (!taro) return
+    const query = changedAt.current
+      ? `?bomb=${Number(panel.bomb)}&seconds=${panel.seconds}&t=${changedAt.current}`
+      : ''
+    try {
+      await navigateToMiniProgram(taro, { path: 'pages/index/index' + query })
+    } catch (error) {
+      console.error('打开表盘失败', error)
+    }
+  }
+
   return (
     <View className="widget-root">
       <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {failed && <Text className="mecha-error">画面加载失败，请重新打开</Text>}
-        {display?.keys.map(({ label, style, value }) => value !== null && (
+        {display?.keys.map(({ label, style, value }) => (
           <View key={label} className="mecha-key" ariaLabel={label} style={style}
-            onClick={() => setPanel(current => selectKey(current, value, 90))} />
+            onClick={() => {
+              if (value === null) {
+                void openPanel()
+                return
+              }
+              changedAt.current = Date.now()
+              setPanel(current => selectKey(current, value, 90))
+            }} />
         ))}
       </View>
     </View>
