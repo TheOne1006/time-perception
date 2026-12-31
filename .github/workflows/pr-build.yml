@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: 验证沙箱同步保护
         run: python3 -B .github/test_preview.py
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.12.0'
@@ -47,7 +47,7 @@ jobs:
           if (( ${#tests[@]} )); then
             node --import tsx --test "${tests[@]}"
           else
-            echo '::notice::尚无自动化用例，仅执行类型和构建检查'
+            echo '::notice::当前模板尚无业务用例，已运行同步保护测试和两端类型检查'
           fi
       - name: 编译卡面、落地页并检查路由
         run: |
