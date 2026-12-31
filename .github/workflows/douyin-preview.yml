@@ -1,0 +1,87 @@
+name: Douyin preview
+run-name: 抖音沙箱 · ${{ github.event.workflow_run.head_sha }}
+on:
+  workflow_run:
+    workflows: [PR build]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  preview:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/pr-build.yml' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main' &&
+      github.event.workflow_run.pull_requests[0].head.repo.id == github.event.repository.id
+    environment: douyin-preview
+    concurrency:
+      group: douyin-preview
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # Only main supplies executable code. PR files are read as Git blobs.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 核对 PR 来源、状态和构建提交
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$REVISION" '
+              .state == "open" and .base.ref == "main" and
+              .head.repo.full_name == $repo and .head.sha == $sha' >/dev/null
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$REVISION"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.12.0'
+          package-manager-cache: false
+      - name: 安装独立的抖音 CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @open-dy/interest-card-cli@0.1.27
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v 7z
+      - name: 同步测试沙箱并生成预览
+        id: sandbox
+        env:
+          PROJECT: ${{ vars.DOUYIN_PROJECT_ID }}
+          LOGIN: ${{ secrets.DOUYIN_CLI_CONFIG_B64 }}
+          PASSWORD: ${{ secrets.DOUYIN_QR_PASSWORD }}
+        run: |
+          if [[ -z "$PROJECT" || -z "$LOGIN" || ${#PASSWORD} -lt 20 ]]; then
+            echo '::error::请先按 docs/douyin-preview.md 配置测试环境，尚未同步'
+            exit 1
+          fi
+          umask 077
+          export DOUYIN_AI_CONFIG="$(mktemp)"
+          trap 'rm -f "$DOUYIN_AI_CONFIG" "$RUNNER_TEMP/preview.png" "$RUNNER_TEMP/preview.txt"' EXIT
+          printf '%s' "$LOGIN" | base64 --decode > "$DOUYIN_AI_CONFIG"
+          unset LOGIN
+          env -u PASSWORD python3 -I .github/preview.py "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
+          files=("$RUNNER_TEMP/preview.png")
+          if [[ -f "$RUNNER_TEMP/preview.txt" ]]; then files+=("$RUNNER_TEMP/preview.txt"); fi
+          7z a -t7z -mhe=on -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" "${files[@]}" >/dev/null
+          7z t -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" >/dev/null
+      - name: 保存加密预览码
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: preview-pr-${{ env.PR }}-${{ env.REVISION }}
+          path: ${{ runner.temp }}/preview.7z
+          retention-days: 1
+          if-no-files-found: error
+      - name: 检查抖音完整校验结果
+        if: steps.sandbox.outputs.verified != 'true'
+        run: |
+          echo '::error::抖音完整校验未通过。预览成功时仍可下载调试码。'
+          exit 1
