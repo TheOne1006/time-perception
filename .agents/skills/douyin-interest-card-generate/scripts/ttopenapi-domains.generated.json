@@ -1,0 +1,6 @@
+{
+  "censorImage": "open",
+  "censorText": "open",
+  "getAIUserProfile": "closed",
+  "getFriendList": "open"
+}

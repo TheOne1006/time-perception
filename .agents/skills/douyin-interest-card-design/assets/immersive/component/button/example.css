@@ -1,0 +1,6 @@
+.act { display: flex; flex-direction: row; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; background-color: var(--cta-bg); border-radius: 8px; }
+.act-soft { background-color: var(--item-bg); }
+.act-blocked { opacity: 0.55; }
+.act-icon { width: 18px; height: 18px; margin-right: 6px; }
+.act-label { font-size: 16px; font-weight: 600; color: var(--cta-fg); }
+.act-soft-label { font-size: 16px; color: var(--item-text); }

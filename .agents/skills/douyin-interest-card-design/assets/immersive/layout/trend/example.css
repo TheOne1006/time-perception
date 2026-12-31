@@ -1,0 +1,7 @@
+.trend { display: flex; flex-direction: column; }
+.trend-reading { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.trend-value { font-size: 36px; font-weight: 700; color: var(--text-primary); margin-right: 12px; }
+.trend-label { color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.trend-analysis { margin: 8px 0; font-size: 17px; color: var(--text-primary); }
+.trend-action { min-height: 44px; display: flex; align-items: center; }
+.trend-verb { font-size: 16px; font-weight: 600; color: var(--text-primary); }

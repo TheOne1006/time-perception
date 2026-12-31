@@ -1,0 +1,4 @@
+.filters { display: flex; flex-direction: row; flex-wrap: wrap; }
+.filter { display: flex; align-items: center; min-height: 44px; padding: 0 10px; }
+.filter-name { color: var(--text-secondary); font-size: 15px; }
+.filter-active { color: var(--text-primary); font-size: 15px; font-weight: 600; border-bottom: 2px solid var(--text-primary); }

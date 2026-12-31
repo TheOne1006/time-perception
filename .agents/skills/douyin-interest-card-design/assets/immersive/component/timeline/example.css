@@ -1,0 +1,6 @@
+.steps, .step-copy { display: flex; flex-direction: column; }
+.step { display: flex; flex-direction: row; align-items: center; margin-top: 12px; }
+.step-image { width: 54px; height: 54px; margin-right: 12px; }
+.step-copy { flex: 1 1 0; min-width: 0; }
+.step-title { font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.step-note { font-size: 13px; color: var(--text-secondary); }

@@ -1,0 +1,4 @@
+packages:
+  - 'server'
+  - 'closed-domain-server'
+  - 'managed-func'

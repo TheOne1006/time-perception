@@ -1,0 +1,2 @@
+.match { display: flex; flex-direction: column; }
+.match-question { font-size: 20px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; }

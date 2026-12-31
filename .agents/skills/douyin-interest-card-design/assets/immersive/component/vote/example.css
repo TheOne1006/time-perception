@@ -1,0 +1,6 @@
+.poll { display: flex; flex-direction: column; }
+.poll-row { display: flex; justify-content: center; flex-direction: column; min-height: 44px; padding: 8px 12px; margin-top: 8px; background-color: var(--item-bg); }
+.poll-chosen { background-color: var(--item-selected-bg); }
+.poll-label { color: var(--item-text); font-size: 16px; }
+.poll-selected { color: var(--item-selected-text); font-size: 16px; font-weight: 600; }
+.poll-note { color: var(--text-secondary); font-size: 13px; }

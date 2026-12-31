@@ -1,0 +1,4 @@
+.badge { display: flex; flex-direction: row; align-self: flex-start; align-items: center; padding: 4px 8px; background-color: var(--item-bg); }
+.badge-action { min-height: 40px; }
+.badge-icon { width: 14px; height: 14px; margin-right: 4px; }
+.badge-text { font-size: 13px; color: var(--item-text); }

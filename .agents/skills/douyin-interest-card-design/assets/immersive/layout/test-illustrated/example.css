@@ -1,0 +1,7 @@
+.quiz, .quiz-answer { display: flex; flex-direction: column; }
+.quiz-note { color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.quiz-question { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--text-primary); }
+.quiz-picture { width: 100%; height: 168px; margin-top: 12px; }
+.quiz-choice { min-height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 8px 12px; margin-top: 8px; background-color: var(--item-bg); }
+.quiz-label { color: var(--item-text); font-size: 16px; }
+.quiz-copy { color: var(--text-primary); font-size: 16px; margin-top: 8px; }

@@ -1,0 +1,8 @@
+.product-list, .product-info { display: flex; flex-direction: column; }
+.product-row { display: flex; flex-direction: row; align-items: center; padding: 8px 0; min-height: 44px; }
+.product-photo { width: 64px; height: 64px; margin-right: 12px; }
+.product-info { flex: 1 1 0; min-width: 0; }
+.product-title { color: var(--text-primary); font-size: 16px; font-weight: 600; }
+.product-note { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
+.product-cue { color: var(--text-primary); font-size: 14px; margin-left: 8px; }
+.product-price { font-weight: 600; font-size: 20px; color: var(--text-primary); }

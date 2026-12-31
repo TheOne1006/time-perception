@@ -1,0 +1,4 @@
+.metrics { display: flex; flex-direction: row; flex-wrap: wrap; }
+.metric { display: flex; flex-direction: column; padding: 8px 12px 8px 0; }
+.metric-name, .metric-change { font-size: 14px; color: var(--text-secondary); }
+.metric-value { font-size: 28px; line-height: 36px; font-weight: 600; color: var(--text-primary); }

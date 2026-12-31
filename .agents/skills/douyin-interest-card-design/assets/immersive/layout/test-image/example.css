@@ -1,0 +1,7 @@
+.picture-quiz { display: flex; flex-direction: column; }
+.picture-question { font-size: 20px; font-weight: 600; color: var(--text-primary); }
+.picture-options { display: flex; flex-direction: row; flex-wrap: wrap; }
+.picture-choice { display: flex; flex-direction: column; box-sizing: border-box; width: 50%; padding: 6px; }
+.picture-clue { width: 100%; height: 114px; }
+.picture-label { font-size: 15px; color: var(--text-primary); }
+.picture-next { display: flex; align-items: center; justify-content: center; min-height: 44px; }
