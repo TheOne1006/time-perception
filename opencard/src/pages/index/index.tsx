@@ -48,7 +48,7 @@ export default function IndexPage() {
             try {
               observer = taro.createIntersectionObserver?.({ thresholds: [0, 0.01] })
               observer?.relativeToViewport()
-              observer?.observe('#mecha', ({ intersectionRatio }) => {
+              observer?.observe('#mecha', ({ intersectionRatio = 0 }) => {
                 if (pending && intersectionRatio > 0) measure()
               })
             } catch { /* 旧宿主使用上面的延迟复查 */ }
@@ -58,6 +58,7 @@ export default function IndexPage() {
         observer?.disconnect()
         try {
           setDisplay(preparePanel(info))
+          setFailed(false)
         } catch {
           setFailed(true)
         }
