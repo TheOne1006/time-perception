@@ -51,37 +51,84 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @open-dy/interest-card-cli@0.1.29
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
-          command -v 7z
       - name: 同步测试沙箱并生成预览
         id: sandbox
         env:
           PROJECT: ${{ vars.DOUYIN_PROJECT_ID }}
           LOGIN: ${{ secrets.DOUYIN_CLI_CONFIG_B64 }}
-          PASSWORD: ${{ secrets.DOUYIN_QR_PASSWORD }}
         run: |
-          if [[ -z "$PROJECT" || -z "$LOGIN" || ${#PASSWORD} -lt 20 ]]; then
+          if [[ -z "$PROJECT" || -z "$LOGIN" ]]; then
             echo '::error::请先按 docs/douyin-preview.md 配置测试环境，尚未同步'
             exit 1
           fi
           umask 077
+          rm -rf "$RUNNER_TEMP/preview-out"
+          mkdir -p "$RUNNER_TEMP/preview-out"
           export DOUYIN_AI_CONFIG="$(mktemp)"
-          trap 'rm -f "$DOUYIN_AI_CONFIG" "$RUNNER_TEMP/preview.png" "$RUNNER_TEMP/preview.txt"' EXIT
+          trap 'rm -f "$DOUYIN_AI_CONFIG"' EXIT
           printf '%s' "$LOGIN" | base64 --decode > "$DOUYIN_AI_CONFIG"
           unset LOGIN
-          env -u PASSWORD python3 -I .github/preview.py "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
-          files=("$RUNNER_TEMP/preview.png")
-          if [[ -f "$RUNNER_TEMP/preview.txt" ]]; then files+=("$RUNNER_TEMP/preview.txt"); fi
-          7z a -t7z -mhe=on -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" "${files[@]}" >/dev/null
-          7z t -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" >/dev/null
-      - name: 保存加密预览码
+          python3 -I .github/preview.py "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview-out/preview.png"
+      - name: 展示真机预览二维码
+        if: steps.sandbox.outputs.qr_ready == 'true'
+        run: |
+          echo "=== 抖音 App 扫码真机预览（PR #$PR · ${REVISION:0:8}）==="
+          if [[ -s "$RUNNER_TEMP/preview-out/preview.expires.txt" ]]; then
+            echo "有效期至：$(cat "$RUNNER_TEMP/preview-out/preview.expires.txt")"
+          fi
+          echo "提示：若窄屏导致字符折行，可在本次运行底部的 Artifacts 下载明文 preview.png 原图。"
+          echo ""
+          if [[ -s "$RUNNER_TEMP/preview-out/preview.qr.txt" ]]; then
+            cat "$RUNNER_TEMP/preview-out/preview.qr.txt"
+          fi
+      - name: 写入预览摘要与校验报告
+        if: always()
+        run: |
+          qr_ready="${{ steps.sandbox.outputs.qr_ready }}"
+          verified="${{ steps.sandbox.outputs.verified }}"
+          expires=""
+          if [[ -s "$RUNNER_TEMP/preview-out/preview.expires.txt" ]]; then
+            expires="$(cat "$RUNNER_TEMP/preview-out/preview.expires.txt")"
+          fi
+          {
+            echo "### 抖音沙箱真机预览 · PR #$PR"
+            echo "- **构建提交**：\`$REVISION\`"
+            if [[ "$qr_ready" == "true" ]]; then
+              echo "- **预览二维码**：已生成${expires:+（有效期至 $expires）} — 点开上方 **「展示真机预览二维码」** 步骤即可直接用抖音 App 扫码，或在本页下方 **Artifacts** 下载明文 \`preview.png\` 原图"
+            else
+              echo "- **预览二维码**：未生成（请查看同步步骤报错）"
+            fi
+            if [[ "$verified" == "true" ]]; then
+              echo "- **沙箱完整校验**：通过"
+            elif [[ "$qr_ready" == "true" ]]; then
+              echo "- **沙箱完整校验**：未通过"
+            else
+              echo "- **沙箱完整校验**：未执行（沙箱同步未完成）"
+            fi
+            if [[ -s "$RUNNER_TEMP/preview-out/preview.txt" ]]; then
+              echo ""
+              echo "<details><summary>展开查看沙箱完整校验日志（最近 200 行）</summary>"
+              echo ""
+              echo '```text'
+              tail -n 200 "$RUNNER_TEMP/preview-out/preview.txt"
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/preview-out/preview.qr.txt" "$RUNNER_TEMP/preview-out/preview.expires.txt"
+      - name: 保存真机预览原图
+        if: steps.sandbox.outputs.qr_ready == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: preview-pr-${{ env.PR }}-${{ env.REVISION }}
-          path: ${{ runner.temp }}/preview.7z
+          path: ${{ runner.temp }}/preview-out/
           retention-days: 1
           if-no-files-found: error
+      - name: 清理临时预览文件
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/preview-out"
       - name: 检查抖音完整校验结果
         if: steps.sandbox.outputs.verified != 'true'
         run: |
-          echo '::error::抖音完整校验未通过。预览成功时仍可下载调试码。'
+          echo '::error::抖音完整校验未通过（详见上方 Summary 校验日志；真机预览码已在日志与 Artifacts 中生成）。'
           exit 1

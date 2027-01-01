@@ -6,8 +6,8 @@
 
 1. 在 PR 的 Checks 看 **PR build**。它按 PR 最新提交单任务完成同步保护测试、两端类型检查与 ESLint、`tests/` 下的测试、编译和路由检查。构建包 `douyin-build-提交号` 保留 3 天，包含卡面和抖音落地页。
 2. 在 [Actions → Douyin preview](https://github.com/TheOne1006/time-perception/actions/workflows/douyin-preview.yml) 找到同一提交号。首次启用或修改预览脚本需先合入 `main`。只有本仓库仍打开、当前提交构建成功的 PR 可以更新沙箱。外部 fork 只构建。
-3. 下载 **Artifacts** 中的 `preview-pr-编号-提交号`，解开外层 ZIP，再用支持 7z 的工具解开 `preview.7z`。用抖音扫描 `preview.png`。加密包保留 1 天，扫码有效期以平台为准。密码由配置测试环境的人保管，勿放入 PR 或日志。
-4. 若预览生成但完整校验失败，工作流会标红。加密包中的 `preview.txt` 记录校验详情。修好后推新提交。需要刷新过期码时，在原 PR 上重新运行 **PR build**。
+3. 点开该次运行中的 **「展示真机预览二维码」** 步骤，直接用抖音 App 扫描日志中的二维码；也可在页面底部 **Artifacts** 下载未加密的 `preview-pr-编号-提交号`（解开 ZIP 即为 `preview.png` 原图，保留 1 天，扫码有效期以平台为准）。
+4. 若预览生成但完整校验失败，工作流会标红，并在本次运行的 **Summary** 折叠面板及附件 `preview.txt` 中直接附上校验日志。修好后推新提交。需要刷新过期码时，在原 PR 上重新运行 **PR build**。
 
 ## 同步范围与限制
 
@@ -25,6 +25,5 @@
 | --- | --- | --- |
 | Variable | `DOUYIN_PROJECT_ID` | 绑定的测试项目 ID |
 | Secret | `DOUYIN_CLI_CONFIG_B64` | 经授权的 CLI 登录配置，使用 Base64 传输并由 GitHub Secrets 加密保存 |
-| Secret | `DOUYIN_QR_PASSWORD` | 7z 密码，使用至少 20 位随机字符 |
 
 出现登录过期时，在受信任的本机重新授权抖音 CLI，再更新环境密钥。不要将登录信息输出到终端、提交 Git 或发送给代码助手。若平台要求升级 CLI，核对新版本后更新 [工作流](../.github/workflows/douyin-preview.yml) 中固定的版本并复测。
