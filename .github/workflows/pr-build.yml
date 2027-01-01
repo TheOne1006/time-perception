@@ -13,15 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: 前置测试校验
-    uses: ./.github/workflows/test-gate.yml
-    with:
-      ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
   build:
-    name: 构建卡面与落地页
-    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -32,6 +24,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: 验证沙箱同步保护
+        run: python3 -B .github/test_preview.py
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -44,11 +38,25 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir opencard install --ignore-workspace --frozen-lockfile
-      - name: 编译卡面、落地页并核验产物
+      - name: 类型检查、代码规范与单元测试
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm --dir opencard exec tsc --noEmit
+          pnpm exec eslint src shared
+          pnpm --dir opencard exec eslint src
+          shopt -s nullglob globstar
+          tests=(tests/**/*.test.{ts,tsx,js,mjs})
+          if (( ${#tests[@]} )); then
+            node --import tsx --test "${tests[@]}"
+          else
+            echo '::notice::当前模板尚无业务用例，已运行同步保护测试和两端类型检查'
+          fi
+      - name: 编译卡面、落地页并检查路由
         run: |
           pnpm --dir opencard run build
           pnpm run build
           pnpm run build:tt
+          pnpm run check-routes
           test -s opencard/dist/app.json
           test -s dist-tt/app.json
       - name: 保存抖音测试构建
