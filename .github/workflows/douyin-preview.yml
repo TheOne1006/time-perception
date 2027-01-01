@@ -49,7 +49,7 @@ jobs:
       - name: 安装独立的抖音 CLI
         working-directory: ${{ runner.temp }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @open-dy/interest-card-cli@0.1.27
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @open-dy/interest-card-cli@0.1.29
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
           command -v 7z
       - name: 同步测试沙箱并生成预览
@@ -68,7 +68,7 @@ jobs:
           trap 'rm -f "$DOUYIN_AI_CONFIG" "$RUNNER_TEMP/preview.png" "$RUNNER_TEMP/preview.txt"' EXIT
           printf '%s' "$LOGIN" | base64 --decode > "$DOUYIN_AI_CONFIG"
           unset LOGIN
-          env -u PASSWORD node .github/preview.mjs "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
+          env -u PASSWORD python3 -I .github/preview.py "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
           files=("$RUNNER_TEMP/preview.png")
           if [[ -f "$RUNNER_TEMP/preview.txt" ]]; then files+=("$RUNNER_TEMP/preview.txt"); fi
           7z a -t7z -mhe=on -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" "${files[@]}" >/dev/null

@@ -4,15 +4,14 @@
 
 ## 找到测试版本
 
-1. 推送到 `main`、`feat/*` 或 `feature/*` 分支时，**Test gate**（`.github/workflows/test-gate.yml`）会自动在纯 Node 24 无浏览器环境下运行沙箱同步保护测试、双端 TypeScript 检查、双端 ESLint、Feed 卡片与路由校验以及 `tests/` 下的全部单元测试，不触发抖音沙箱同步。
-2. 在 PR 的 Checks 看 **PR build**（`.github/workflows/pr-build.yml`）。它拆分为两个串联阶段：先执行 **前置测试校验**（复用 `test-gate.yml`），全部通过后才会进入 **构建卡面与落地页** 并上传 `douyin-build-提交号`（保留 3 天）。
-3. 在 [Actions → Douyin preview](https://github.com/TheOne1006/time-perception/actions/workflows/douyin-preview.yml) 找到同一提交号。只有 **PR build**（前置测试 + 构建）全部成功，且本仓库对应 PR 仍打开时，才会同步到抖音云端沙箱出预览码。首次启用需先把工作流合入 main。外部 fork 只构建。
+1. 在 PR 的 Checks 看 **PR build**。它按 PR 最新提交单任务完成同步保护测试、两端类型检查与 ESLint、`tests/` 下的测试、编译和路由检查。构建包 `douyin-build-提交号` 保留 3 天，包含卡面和抖音落地页。
+2. 在 [Actions → Douyin preview](https://github.com/TheOne1006/time-perception/actions/workflows/douyin-preview.yml) 找到同一提交号。首次启用或修改预览脚本需先合入 `main`。只有本仓库仍打开、当前提交构建成功的 PR 可以更新沙箱。外部 fork 只构建。
 3. 下载 **Artifacts** 中的 `preview-pr-编号-提交号`，解开外层 ZIP，再用支持 7z 的工具解开 `preview.7z`。用抖音扫描 `preview.png`。加密包保留 1 天，扫码有效期以平台为准。密码由配置测试环境的人保管，勿放入 PR 或日志。
 4. 若预览生成但完整校验失败，工作流会标红。加密包中的 `preview.txt` 记录校验详情。修好后推新提交。需要刷新过期码时，在原 PR 上重新运行 **PR build**。
 
 ## 同步范围与限制
 
-- GitHub 提供可下载的编译产物。抖音 CLI 使用同一提交的源码在平台沙箱中生成真机预览。只同步执行所需的目录和构建配置，清单见 [preview.mjs](../.github/preview.mjs)。新增顶层业务目录需同步更新清单。
+- GitHub 提供可下载的编译产物。抖音 CLI 使用同一提交的源码在平台沙箱中生成真机预览。只同步执行所需的目录和构建配置，清单见 [preview.py](../.github/preview.py)。新增顶层业务目录需同步更新清单。
 - 所有 PR 共用一个测试沙箱，串行更新。一次仅调试一个 PR 最稳妥。关闭 PR 不会自动回滚。正式发布前，在本地核对目标提交、沙箱内容和版本，完成真机验收后再手动操作。
 - 每次在临时目录拉取沙箱。若受管文件和 main、目标提交及上次同步记录均不匹配，先人工核对沙箱改动并带回 Git。禁止强制覆盖。沙箱中的 `github-preview.json` 仅用于识别上次同步内容。
 - PR 构建没有抖音凭据。预览工作流只执行 main 上的脚本，直接读取已构建提交的 Git 文件，拒绝符号链接。不要给不可信的账号或自动化工具仓库写权限，尤其要审查对工作流和同步脚本的修改。
