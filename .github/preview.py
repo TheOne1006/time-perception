@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOTS = set("""src opencard config feed types patches scripts server closed-domain-server
+ROOTS = set("""src opencard shared config feed types patches scripts server closed-domain-server
 babel.config.js eslint.config.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml
 postcss.config.mjs project.config.json project.tt.json tsconfig.json turbo.json""".split())
 MARKER = 'github-preview.json'

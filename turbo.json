@@ -15,6 +15,7 @@
       ],
       "inputs": [
         "src/**",
+        "shared/**",
         "config/**",
         "types/**",
         "feed/**",

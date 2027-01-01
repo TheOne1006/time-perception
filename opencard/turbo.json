@@ -3,6 +3,7 @@
   "cacheDir": "node_modules/.cache/turbo",
   "tasks": {
     "build:raw": {
+      "cache": false,
       "env": [
         "APP_ID",
         "OPEN_CARD_ID",
