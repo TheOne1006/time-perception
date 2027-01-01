@@ -21,7 +21,7 @@
 
 ### Domain docs
 
-卡面和落地页共用一套术语表与决策记录，详见 [docs/agents/domain.md](docs/agents/domain.md)。
+卡面和落地页共用一套术语表、现行需求标准与决策记录：先读 [GLOSSARY.md](GLOSSARY.md)、[docs/requirements.md](docs/requirements.md) 与 [DESIGN.md](DESIGN.md)，再查阅 [docs/adr/](docs/adr/)，协作规则详见 [docs/agents/domain.md](docs/agents/domain.md)。
 
 ### 模式命名规范
 
