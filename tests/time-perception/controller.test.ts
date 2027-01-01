@@ -202,3 +202,20 @@ for (const surface of ['card', 'landing'] as const) {
     })
   }
 }
+
+for (const type of ['confirm-mode-switch', 'cancel-mode-switch'] as const) {
+  it(`时间炸弹到期后先收到 ${type} 也会立即爆炸，不能抢在定时器前改变结果`, t => {
+    t.mock.timers.enable()
+    let now = 1000
+    t.mock.method(Date, 'now', () => now)
+    const game = mountController(t, 'card')
+    act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+    act(() => game().handleAction({ type: 'primary' }))
+    act(() => game().handleAction({ type: 'mode', mode: 'challenge' }))
+    now = 11000
+    act(() => game().handleAction({ type }))
+    assert.equal(game().state.phase, 'exploded')
+    assert.equal(game().state.mode, 'bomb')
+    assert.equal(game().state.pendingSwitchMode, null)
+  })
+}

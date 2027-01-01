@@ -7,6 +7,7 @@ import {
 import {
   computeLayout,
   getHitZones,
+  getScreenPlate,
   type HitZone,
   type LayoutBox,
   type RowBox,
@@ -109,14 +110,14 @@ function plate(ctx: Canvas2DLike, color: string, x: number, y: number, w: number
   ])
 }
 
-function drawLabel(ctx: Canvas2DLike, text: string, x: number, y: number, size: number, color: string, italic = true) {
+function drawLabel(ctx: Canvas2DLike, text: string, x: number, y: number, size: number, color: string, style: 'italic' | 'regular' | 'preset' = 'italic') {
   ctx.save()
   ctx.translate(x, y)
-  if (italic) ctx.transform(1, 0, -0.15, 1, 0, 0)
+  if (style !== 'regular') ctx.transform(1, 0, style === 'preset' ? -0.06 : -0.15, 1, 0, 0)
   ctx.font = `bold ${Math.round(size)}px sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.lineWidth = size * 0.047
+  ctx.lineWidth = size * (style === 'preset' ? 0.018 : 0.047)
   ctx.lineJoin = 'round'
   ctx.strokeStyle = color
   ctx.fillStyle = color
@@ -166,10 +167,10 @@ function drawChallengeStatus(ctx: Canvas2DLike, cy: number, height: number, seco
   const divider = 375 + (size * 3.8 - targetWidth) / 2
   const lampSize = size * 0.47
   plate(ctx, CYAN, divider - size * 4.4, cy - lampSize / 2, lampSize, lampSize, lampSize * 0.3)
-  drawLabel(ctx, '计时中', divider - size * 2.1, cy, size, CYAN, false)
+  drawLabel(ctx, '计时中', divider - size * 2.1, cy, size, CYAN, 'regular')
   ctx.fillStyle = '#405878'
   ctx.fillRect(divider, cy - size * 0.48, 3, size * 0.96)
-  drawLabel(ctx, target, divider + size * 0.6 + targetWidth / 2, cy, size * 0.88, WHITE, false)
+  drawLabel(ctx, target, divider + size * 0.6 + targetWidth / 2, cy, size * 0.88, WHITE, 'regular')
 }
 
 function drawBombIcon(ctx: Canvas2DLike, cx: number, cy: number, size: number): void {
@@ -250,13 +251,13 @@ function drawCenterStatusRow(
   } else {
     drawPauseBadgeIcon(ctx, iconCx, centerY, iconSize)
   }
-  drawLabel(ctx, text, textCx, centerY + 1, fontSize, color, false)
+  drawLabel(ctx, text, textCx, centerY + 1, fontSize, color, 'regular')
 }
 
 function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): void {
   const { h, mode, screen, start } = box
   ctx.save()
-  // 仅清理透明底板，外部 Safe Area 由外层容器 paddingRight 承担
+  // 仅清理画布，卡面与入口已按卡槽避让后的净宽排布。
   ctx.clearRect(0, 0, 750, h)
 
   const a = screen.y + 21
@@ -290,7 +291,8 @@ function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): 
   plate(ctx, INK, 47, sy, 656, sh, 40)
   plate(ctx, flashing ? '#7a111a' : '#243e71', 52, sy + 5, 646, sh - 10, 37)
   // LED 数字窗黑底（实际数字由叠加的 DSEG7 <Text> 叶子层渲染）
-  plate(ctx, flashing ? '#2c0205' : '#000000', 63, sy + 16, 624, sh - 32, 33)
+  const screenPlate = getScreenPlate(box)
+  plate(ctx, flashing ? '#2c0205' : '#000000', screenPlate.x, screenPlate.y, screenPlate.width, screenPlate.height, 33)
   for (const edge of [0, 750]) {
     ctx.save()
     ctx.translate(edge, sy + sh * 0.52)
@@ -360,7 +362,7 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
       const x = 36 + i * 136
       const selected = n === state.targetSeconds
       drawCap(ctx, x, preset, 133, selected)
-      drawLabel(ctx, `${n}秒`, x + 66, preset.y + preset.height / 2 - 5, Math.min(40, preset.height * 0.4), selected ? INK : WHITE)
+      drawLabel(ctx, `${n}秒`, x + 66, preset.y + preset.height / 2 - 5, Math.min(40, preset.height * 0.4), selected ? INK : WHITE, 'preset')
     })
   } else {
     plate(ctx, INK, 41, bayY, 668, bayH, 26)
@@ -369,13 +371,13 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
     if (state.phase === 'result' && state.result) {
       const line1Y = bayY + bayH * 0.35
       const line2Y = bayY + bayH * 0.72
-      drawLabel(ctx, state.result.deviationText, 375, line1Y, Math.min(42, bayH * 0.24), CYAN, false)
-      drawLabel(ctx, state.result.rating.display, 375, line2Y, Math.min(46, bayH * 0.27), WHITE, false)
+      drawLabel(ctx, state.result.deviationText, 375, line1Y, Math.min(42, bayH * 0.24), CYAN, 'regular')
+      drawLabel(ctx, state.result.rating.display, 375, line2Y, Math.min(46, bayH * 0.27), WHITE, 'regular')
     } else if (exploded) {
       const line1Y = bayY + bayH * 0.36
       const line2Y = bayY + bayH * 0.72
-      drawLabel(ctx, '💥 BOOM!', 375, line1Y, Math.min(50, bayH * 0.3), LED_ALERT, false)
-      drawLabel(ctx, '当前玩家出局', 375, line2Y, Math.min(42, bayH * 0.24), WHITE, false)
+      drawLabel(ctx, '💥 BOOM!', 375, line1Y, Math.min(50, bayH * 0.3), LED_ALERT, 'regular')
+      drawLabel(ctx, '当前玩家出局', 375, line2Y, Math.min(42, bayH * 0.24), WHITE, 'regular')
     } else if (state.phase === 'paused') {
       drawCenterStatusRow(ctx, bayY, bayH, 'pause', '已暂停', CYAN)
     } else if (bomb) {
@@ -455,7 +457,7 @@ export interface PanelRenderer {
 /**
  * 面板 Canvas 2D 渲染器：只负责静态外壳、黑屏底板、模式拨片、中央区及主键的脏区重绘。
  * 实时 LED 数字读数与切模式确认弹窗分别由独立叶子组件（DSEG7 字体层 / DOM 遮罩层）承载，
- * 读数高频刷新及弹窗开关均实现 0 Canvas 重绘。
+ * 读数刷新无需重画 Canvas，弹窗切入仅在主键按下时局部复位。
  */
 export function createPanelRenderer({ node, width, height }: PanelCanvas): PanelRenderer {
   const box = computeLayout(width, height)
@@ -522,7 +524,7 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
         dirty = true
       }
 
-      if (nextPrimaryKey !== lastPrimaryKey) {
+      if (nextPrimaryKey !== lastPrimaryKey || (primaryPressed && state.pendingSwitchMode !== null)) {
         primaryPressed = false
         drawPrimaryRegion(ctx, box, state, false, true)
         lastPrimaryKey = nextPrimaryKey

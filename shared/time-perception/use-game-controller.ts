@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
@@ -47,6 +47,11 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
       const now = Date.now()
       const renderedPhase = state.phase
       setState(current => {
+        // 宿主可能先派发点击再唤醒到期定时器。到点后不能通过确认框跳过爆炸。
+        if (current.mode === 'bomb' && current.phase === 'running') {
+          const atClick = tick(current, now)
+          if (atClick.phase === 'exploded') return atClick
+        }
         switch (action.type) {
           case 'mode':
             return selectMode(current, action.mode)
@@ -119,9 +124,10 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
   }, [surface])
 
   const deadlineMs = getTimerDeadlineMs(state)
-  const challenge = state.mode === 'challenge'
+  const refreshDigits = state.mode === 'challenge' && state.pendingSwitchMode === null
   const startedAtMs = state.startedAtMs
-  useEffect(() => {
+  // 在取消遮罩后的首帧前同步当前时间，避免先露出开窗前的旧读数。
+  useLayoutEffect(() => {
     if (deadlineMs === null) return
 
     let timeout: ReturnType<typeof setTimeout>
@@ -131,9 +137,9 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
       const nowMs = Date.now()
       const remainingMs = deadlineMs - nowMs
       if (remainingMs > 0) {
-        // 计时挑战前 3 秒实时读数旁路 React 根组件，直接驱动数字窗局部刷新；时间炸弹只补等剩余时间。
-        timeout = setTimeout(update, challenge ? Math.min(33, remainingMs) : remainingMs)
-        if (!challenge) return
+        // 计时挑战前 3 秒实时读数旁路 React 根组件，直接驱动数字窗局部刷新；弹窗和时间炸弹只等截止时间。
+        timeout = setTimeout(update, refreshDigits ? Math.min(33, remainingMs) : remainingMs)
+        if (!refreshDigits) return
         if (startedAtMs !== null) {
           const segMs = Math.max(0, nowMs - startedAtMs)
           const quantizedMs = Math.floor(segMs / 10) * 10
@@ -150,7 +156,7 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
     }
     update()
     return () => clearTimeout(timeout)
-  }, [deadlineMs, challenge, startedAtMs])
+  }, [deadlineMs, refreshDigits, startedAtMs])
 
   return {
     state,

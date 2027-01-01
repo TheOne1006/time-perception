@@ -1,12 +1,13 @@
 .widget-root {
-  --widget-bg: transparent;
-  --widget-border: transparent;
+  --widget-bg: rgba(3, 14, 37, 0.045);
+  --widget-border: rgba(207, 224, 255, 0.10);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: transparent;
+  background: var(--widget-bg);
+  border: 1px solid var(--widget-border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -48,7 +49,8 @@
   align-items: center;
   justify-content: flex-start;
   width: 100%;
-  height: 26px;
+  box-sizing: border-box;
+  height: 32px;
   padding-top: 2px;
   flex-shrink: 0;
 }
@@ -59,14 +61,14 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 24px;
+  height: 30px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 15px;
   background: rgba(3, 14, 37, 0.72);
 }
 
 .landing-entry-text {
   color: #cfe0ff;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }

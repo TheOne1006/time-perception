@@ -50,7 +50,7 @@ export interface HitZone {
 }
 
 // 以 750 为横向坐标基准，纵向空间按容器实际宽高比平滑插值适配小卡与大卡。
-// Safe Area 避让由外层容器 paddingRight 承担，画布与覆盖层始终在有效区域内 100% 等比绘制。
+// 卡面已按整高卡槽扣除遮挡，画布与覆盖层按同一净宽等比绘制。
 export function computeLayout(width: number, height: number): LayoutBox {
   const safeWidth = Math.max(1, width)
   const safeHeight = Math.max(1, height)
@@ -70,6 +70,19 @@ export function computeLayout(width: number, height: number): LayoutBox {
     dial: row(50.9, 62.7, 48.5, 62.5),
     preset: row(64.2, 76.2, 64.1, 78.1),
     start: row(78.1, 96.1, 79.5, 95.6),
+  }
+}
+
+export function getScreenPlate(box: LayoutBox) {
+  return { x: 63, y: box.screen.y + 16, width: 624, height: Math.max(1, box.screen.height - 32) }
+}
+
+export function percentRect(box: LayoutBox, x: number, y: number, width: number, height: number) {
+  return {
+    left: `${(100 * x) / 750}%`,
+    width: `${(100 * width) / 750}%`,
+    top: `${(100 * y) / box.h}%`,
+    height: `${(100 * height) / box.h}%`,
   }
 }
 
@@ -98,17 +111,12 @@ export function getHitZones(
   surface: Surface,
   pendingSwitchMode: GameMode | null = null,
 ): HitZone[] {
-  const { mode, dial, preset, start, h } = box
+  const { mode, dial, preset, start } = box
   const makeZone = (id: string, label: string, x: number, w: number, row: RowBox, action: HitAction): HitZone => ({
     id,
     label,
     action,
-    style: {
-      left: `${x / 7.5}%`,
-      width: `${w / 7.5}%`,
-      top: `${(100 * row.y) / h}%`,
-      height: `${(100 * row.height) / h}%`,
-    },
+    style: percentRect(box, x, row.y, w, row.height),
   })
 
   if (pendingSwitchMode !== null) {

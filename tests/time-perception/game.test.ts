@@ -168,16 +168,16 @@ describe('计时挑战隐藏规则、数字柔闪、静态横线与 7 档结算'
     assert.equal(evaluateChallenge(11010, 10).rating.display, '🤣 时间都去哪了')
   })
 
-  it('两端只有数字窗封顶 199.99，计时不会自动停止，偏差和评价按实际用时计算', () => {
+  it('两端超时后继续计时，读数和偏差使用同一份百分之一秒结算值', () => {
     for (const surface of ['card', 'landing'] as const) {
       const running = pressPrimary(setTargetSeconds(createInitialState(surface), 120), 0)
       assert.equal(tick(running, 205340).phase, 'running')
       for (const [elapsed, text] of [
-        [199500, '199.50'], [199990, '199.99'], [199995, '199.99'],
-        [200000, '199.99'], [205340, '199.99'], [1000000, '199.99'],
+        [199500, '199.50'], [199990, '199.99'], [199994, '199.99'], [199995, '200.00'],
+        [200000, '200.00'], [205340, '205.34'], [999995, '1000.00'], [1000000, '1000.00'],
       ] as const) {
         const result = pressPrimary(running, elapsed)
-        assert.deepEqual(getDisplaySpec(result), { kind: 'digits', text, narrowHundreds: true })
+        assert.deepEqual(getDisplaySpec(result), { kind: 'digits', text, narrowHundreds: elapsed < 199995 })
         assert.deepEqual(result.result, evaluateChallenge(elapsed, running.targetSeconds))
       }
       const stopped = pressPrimary(running, 205340)

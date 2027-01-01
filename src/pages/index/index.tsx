@@ -5,9 +5,9 @@ import { CustomNavSpace } from '@/components/custom-nav-space'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
 import {
   LedScreenOverlay,
-  SwitchModeModal,
   type LedScreenHandle,
 } from '../../../shared/time-perception/LedScreenOverlay'
+import { SwitchModeModal } from '../../../shared/time-perception/SwitchModeModal'
 import { useGameController } from '../../../shared/time-perception/use-game-controller'
 
 interface MeasuredLandingPanel {

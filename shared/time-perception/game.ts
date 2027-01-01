@@ -5,7 +5,6 @@ import {
   CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
   CHALLENGE_VISIBLE_WINDOW_MS,
   HIDDEN_DASH_TEXT,
-  MAX_READOUT_CENTS,
   RATING_RULES,
   READOUT_ALPHA_QUANTIZE_STEPS,
   SURFACE_CONFIG,
@@ -64,9 +63,9 @@ function createExplodedState(state: GameState, totalTargetMs: number, nowMs: num
   }
 }
 
-// 仅在生成数字窗读数时封顶，保留真实用时、偏差与评价。
+// 目标时长的上限不限制实际用时，窄百位只适用于 100.00 到 199.99。
 export function makeDigitsDisplaySpec(cents: number): DisplaySpec {
-  const text = formatCents(Math.min(MAX_READOUT_CENTS, cents))
+  const text = formatCents(cents)
   return {
     kind: 'digits',
     text,
@@ -101,11 +100,14 @@ export function formatCents(cents: number): string {
   return `${String(whole).padStart(2, '0')}.${String(frac).padStart(2, '0')}`
 }
 
+const FIRST_FLASH = { center: 1510, radius: 175, depth: 0.48 }
+const SECOND_FLASH = { center: 2475, radius: 140, depth: 0.64 }
+
 export function computeChallengeReadoutAlpha(segMs: number): number {
   if (segMs < CHALLENGE_FADE_START_MS) {
     // 两次轻闪均避开整秒，亮度先下降再恢复，避免提供持续节拍。
-    if (segMs < 2000) return softFlash(segMs, 1510, 175, 0.48)
-    return softFlash(segMs, 2475, 140, 0.64)
+    const flash = segMs < 2000 ? FIRST_FLASH : SECOND_FLASH
+    return softFlash(segMs, flash.center, flash.radius, flash.depth)
   }
   if (segMs >= CHALLENGE_VISIBLE_WINDOW_MS) return 0
   const t = (segMs - CHALLENGE_FADE_START_MS) / CHALLENGE_FADE_DURATION_MS

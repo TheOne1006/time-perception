@@ -352,3 +352,23 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
     assert.ok(fills.includes(PRIMARY_BUTTON_COLORS['重置'].background))
   })
 })
+
+it('弹窗切入时只复位落地页已按下的主键，取消后可再次按下', () => {
+  const { canvas } = createMockCanvas(340, 430)
+  const renderer = createPanelRenderer(canvas)
+  const running = pressPrimary(createInitialState('landing'), 0)
+  renderer.render(running)
+  assert.equal(renderer.setPrimaryPressed(true), 'partial')
+  const prompt = selectMode(running, 'bomb')
+  assert.equal(renderer.render(prompt), 'partial')
+  assert.equal(renderer.render(cancelModeSwitch(prompt)), 'none')
+  assert.equal(renderer.setPrimaryPressed(true), 'partial')
+})
+
+it('窄卡上按取整后的真实尺寸为单位留足空间', () => {
+  for (const width of [90, 130, 210, 290, 317]) {
+    const win = getScreenWindowLayout(computeLayout(width, 266), width, 266)
+    const occupied = win.hundredsWidth + win.digitsWidth + win.unitMarginLeft + win.unitFontSize
+    assert.ok(occupied <= width * parseFloat(win.style.width) / 100 * 0.9)
+  }
+})

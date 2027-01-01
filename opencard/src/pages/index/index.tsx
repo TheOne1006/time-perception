@@ -9,11 +9,11 @@ import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
 import {
   LedScreenOverlay,
-  SwitchModeModal,
   type LedScreenHandle,
 } from '../../../../shared/time-perception/LedScreenOverlay'
+import { SwitchModeModal } from '../../../../shared/time-perception/SwitchModeModal'
 import { useGameController } from '../../../../shared/time-perception/use-game-controller'
-import { cardRightInset } from './safe-area'
+import { cardContentLayout } from './safe-area'
 import './index.css'
 
 interface MeasuredPanel {
@@ -35,7 +35,7 @@ export default function IndexPage() {
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [area, setArea] = useState<CardSafeArea | null>(null)
-  const [rightInset, setRightInset] = useState<number | null>(null)
+  const [content, setContent] = useState<ReturnType<typeof cardContentLayout> | null>(null)
   const [panel, setPanel] = useState<MeasuredPanel>()
   const renderer = panel?.renderer
   const [failed, setFailed] = useState(false)
@@ -54,7 +54,7 @@ export default function IndexPage() {
     setVisible(false)
     panelRef.current = undefined
     setPanel(undefined)
-    setRightInset(null)
+    setContent(null)
     resetToInitial()
   })
 
@@ -66,7 +66,7 @@ export default function IndexPage() {
     let observer: ReturnType<openCardTaro['createIntersectionObserver']> | undefined
     setFailed(false)
 
-    // 预加载时卡槽可能为 0×0，先测外层卡槽计算右侧安全区 padding，稳定后再按画布真实尺寸初始化。
+    // 预加载时卡槽可能为 0×0，先测外层卡槽计算可用宽度，稳定后再按画布真实尺寸初始化。
     function measure(attempt = 0) {
       if (!taro || stopped) return
       pending = false
@@ -79,12 +79,14 @@ export default function IndexPage() {
       const query = taro.createSelectorQuery()
       query.select('#card-slot').fields({ size: true, rect: true })
       query.select('#mecha').fields({ node: true, size: true })
+      query.select('#card-body').fields({ size: true })
       query.exec(result => {
         const slot = result?.[0] as { left?: number; top?: number; width: number; height: number } | undefined
         const info = result?.[1] as PanelCanvas | undefined
+        const body = result?.[2] as { height: number } | undefined
         if (stopped || timer !== timeout || !info?.node) return
-        clearTimeout(timer)
         if (!slot?.width || !slot?.height || !info.width || !info.height) {
+          clearTimeout(timer)
           pending = true
           timer = setTimeout(measure, 1000)
           if (!observer) {
@@ -101,11 +103,22 @@ export default function IndexPage() {
           return
         }
         observer?.disconnect()
-        const nextInset = cardRightInset(area, slot)
-        if (nextInset !== rightInset) {
-          setRightInset(nextInset)
+        const layout = cardContentLayout(area, slot)
+        if (layout.width <= 0) {
+          clearTimeout(timer)
+          setFailed(true)
           return
         }
+        if (layout.width !== content?.width || layout.marginLeft !== content.marginLeft) {
+          clearTimeout(timer)
+          setContent(layout)
+          return
+        }
+        // 40px 仅用于临时排版。已有宿主快照时，必须等卡槽位置可用才恢复点击。
+        if (area && (slot.left == null || slot.top == null)) return
+        // 样式可能先于原生画布生效。允许 1px 取整误差，旧尺寸沿用本次查询的限次重试。
+        if (!body?.height || Math.abs(info.width - layout.width) > 1 || Math.abs(info.height - body.height) > 1) return
+        clearTimeout(timer)
         try {
           const canvas = { node: info.node, width: info.width, height: info.height }
           const last = panelRef.current
@@ -131,7 +144,7 @@ export default function IndexPage() {
       clearTimeout(timer)
       observer?.disconnect()
     }
-  }, [taro, ready, visible, area, rightInset])
+  }, [taro, ready, visible, area, content])
 
   useEffect(() => {
     renderer?.render(state)
@@ -149,13 +162,11 @@ export default function IndexPage() {
 
   const hitZones = interactive ? renderer?.getHitZones(state) ?? [] : []
 
+  const contentStyle = content ? { width: `${content.width}px`, marginLeft: `${content.marginLeft}px` } : undefined
+
   return (
-    <View
-      id="card-slot"
-      className="widget-root"
-      style={rightInset ? { paddingRight: `${rightInset}px` } : undefined}
-    >
-      <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
+    <View id="card-slot" className="widget-root">
+      <View id="card-body" className="widget-body widget-adaptive" style={contentStyle} __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {panel ? (
           <LedScreenOverlay
@@ -178,11 +189,11 @@ export default function IndexPage() {
           <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
         ))}
       </View>
-      <View className="entry-row">
+      <View className="entry-row" style={contentStyle}>
         <View
           className="landing-entry"
           ariaLabel="进入完整表盘"
-          onClick={interactive ? handleOpenLanding : undefined}
+          onClick={interactive && state.pendingSwitchMode === null ? handleOpenLanding : undefined}
         >
           <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
         </View>

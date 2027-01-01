@@ -59,7 +59,6 @@ export {
   LED_GHOST_TEXT,
   LED_HUNDREDS_CHAR,
   LED_OFF_COLOR,
-  LED_UNIT_COLOR,
   LED_UNIT_TEXT,
   computeLedDisplayState,
   getScreenWindowLayout,
