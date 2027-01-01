@@ -39,4 +39,4 @@
 1. **按变化区域 Diff 重绘，禁止无脑整板/整窗重绘**：数字读数更新必须按位 Diff（例如 `00.01 → 00.02` 仅重绘变化的末位，未变数位、小数点与「秒」字不重绘）；按钮按压、模式切换、状态区变更优先做局部脏区重绘，避免重复绘制静态外壳。
 2. **高频刷新不穿透 React 根组件**：计时挑战前 3 秒等高频读数刷新不得在页面根组件持续 `setState` 触发整页与热区重建；应直接驱动局部渲染层，或严格隔离在独立叶子节点内。
 3. **非必要零持续动画循环**：待机态、计时挑战隐藏期、时间炸弹全程均不运行周期重绘循环；状态提示优先静态或离散事件触发，不做无意义的持续闪烁。
-4. **严格遵守抖音兴趣卡（OpenCard / Lynx）运行时边界**：不使用 OpenCard 白名单外的 SVG / HTML 标签，不依赖 OpenCard 2D Canvas 缺失的 `Path2D`、`Canvas.requestAnimationFrame`；不盲目依赖离屏 Canvas（官方明确提示兴趣卡模拟器里离屏画布可能极慢或卡住）；使用 Canvas 阴影后必须重置 `shadowColor`/`shadowBlur`；`useDidHide` 与卸载时必须立即清理全部定时器。
+4. **严格遵守抖音兴趣卡（OpenCard / Lynx）运行时边界**：不使用 OpenCard 白名单外的 SVG / HTML 标签，不依赖 OpenCard 2D Canvas 缺失的 `Path2D`、`Canvas.requestAnimationFrame`；不盲目依赖离屏 Canvas（官方明确提示兴趣卡模拟器里离屏画布可能极慢或卡住）；使用 Canvas 阴影后必须重置 `shadowColor`/`shadowBlur`；`useDidHide` 与卸载时必须立即清理全部定时器；**作品卡（`cardType=post`）严格遵守 `@open-dy/vibecoding-sdk-opencard` 的 `postCard/click-only` 规则，仅使用 `onClick`，禁止绑定任何 `onTouchStart`/`onTouchEnd`/`onTouchCancel`/`onTouchMove` 等触摸手势事件**（触控按压与横滑调秒仅在落地页 `src/` 启用）。

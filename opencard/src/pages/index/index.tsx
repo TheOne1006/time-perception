@@ -114,25 +114,9 @@ export default function IndexPage() {
       <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {failed ? <Text className="mecha-error">画面加载失败，请重新打开</Text> : null}
-        {hitZones.map(({ id, label, style, action }) =>
-          action.type === 'primary' ? (
-            <View
-              key={id}
-              className="mecha-key"
-              ariaLabel={label}
-              style={style}
-              onTouchStart={() => rendererRef.current?.setPrimaryPressed(true)}
-              onTouchEnd={() => rendererRef.current?.setPrimaryPressed(false)}
-              onTouchCancel={() => rendererRef.current?.setPrimaryPressed(false)}
-              onClick={() => {
-                rendererRef.current?.setPrimaryPressed(false)
-                handleAction(action)
-              }}
-            />
-          ) : (
-            <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
-          ),
-        )}
+        {hitZones.map(({ id, label, style, action }) => (
+          <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
+        ))}
       </View>
       <View className="landing-entry" ariaLabel="进入完整表盘" onClick={handleOpenLanding}>
         <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
