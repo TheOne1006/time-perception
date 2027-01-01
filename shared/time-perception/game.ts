@@ -44,7 +44,6 @@ export interface GameState {
 export type DisplaySpec =
   | { readonly kind: 'digits'; readonly text: string; readonly narrowHundreds: boolean }
   | { readonly kind: 'dash'; readonly text: string }
-  | { readonly kind: 'hidden' }
   | { readonly kind: 'exploded'; readonly text: string }
 
 export type PrimaryButtonLabel = '开始' | '停止' | '暂停' | '继续' | '重置'

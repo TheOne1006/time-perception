@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   PRIMARY_AMBER,
   PRIMARY_BUTTON_COLORS,
+  PRIMARY_PRESS_OFFSET,
   adjustTargetSeconds,
   cancelModeSwitch,
   createInitialState,
@@ -293,13 +294,15 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.ok(texts.includes('继续当前'))
     assert.ok(texts.includes('确认切换'))
 
-    // 弹窗打开期间不覆盖实时读数也不响应主按钮按压
+    // 弹窗打开期间不覆盖实时读数也不响应主按钮按压，但会缓存最新实时读数
     assert.equal(renderer.updateLiveReadout(1230, 1), 'none')
     assert.equal(renderer.setPrimaryPressed(true), 'none')
 
-    // 取消关闭后整帧重绘清除弹窗遮罩
+    // 取消关闭后整帧重绘清除弹窗遮罩，且立即恢复缓存的 01.23（同一读数再推送返回 none）
     const canceled = cancelModeSwitch(prompting)
     assert.equal(renderer.render(canceled), 'full')
+    assert.equal(renderer.updateLiveReadout(1230, 1), 'none')
+    assert.equal(PRIMARY_PRESS_OFFSET, 5)
   })
 
   it('Ticket 04: 运行与暂停态中央区仅渲染极简单行状态文案与矢量图标，不含教学副标题', () => {

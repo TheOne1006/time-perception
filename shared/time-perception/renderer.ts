@@ -25,7 +25,7 @@ const LED_ALERT = '#ff2a2a'
 const PRIMARY_RED = '#fc1c23'
 export const PRIMARY_AMBER = '#ff8a00'
 const MUTED_TEXT = '#9cb3d9'
-export const PRIMARY_PRESS_OFFSET = 6
+export const PRIMARY_PRESS_OFFSET = 5
 
 export interface PrimaryButtonTheme {
   readonly background: string
@@ -323,20 +323,6 @@ function renderDisplaySpec(
   const { y: sy, height: sh } = box.screen
   const bgColor = flashing ? '#2c0205' : '#000000'
   const quantizedAlpha = Math.round(Math.max(0, Math.min(1, alpha)) * 100) / 100
-
-  if (spec.kind === 'hidden') {
-    const snapshot: DisplaySnapshot = {
-      layoutKey: `hidden|${bgColor}`,
-      text: '',
-    }
-    if (prevSnapshot && prevSnapshot.layoutKey === snapshot.layoutKey) {
-      return { snapshot, changed: false }
-    }
-    ctx.save()
-    plate(ctx, bgColor, 63, sy + 16, 624, sh - 32, 33)
-    ctx.restore()
-    return { snapshot, changed: true }
-  }
 
   const isDash = spec.kind === 'dash'
   const digits = spec.text
@@ -660,7 +646,17 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   let lastPrimaryKey: string | null = null
   let lastModalMode: GameMode | null = null
   let lastDisplay: DisplaySnapshot | null = null
+  let lastLiveReadout: { readonly displayMs: number; readonly alpha: number } | null = null
   let primaryPressed = false
+
+  const makeLiveSpec = (displayMs: number): DisplaySpec => {
+    const text = formatCents(Math.floor(Math.max(0, displayMs) / 10))
+    return {
+      kind: 'digits',
+      text,
+      narrowHundreds: text.length === 6 && text[0] === '1',
+    }
+  }
 
   return {
     box,
@@ -676,21 +672,21 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
       return 'partial'
     },
     updateLiveReadout(displayMs: number, alpha = 1): RenderKind {
+      lastLiveReadout = { displayMs, alpha }
       if (lastState && lastState.pendingSwitchMode !== null) {
         return 'none'
       }
-      const text = formatCents(Math.floor(Math.max(0, displayMs) / 10))
-      const spec: DisplaySpec = {
-        kind: 'digits',
-        text,
-        narrowHundreds: text.length === 6 && text[0] === '1',
-      }
-      const { snapshot, changed } = renderDisplaySpec(ctx, box, spec, false, lastDisplay, alpha)
+      const { snapshot, changed } = renderDisplaySpec(ctx, box, makeLiveSpec(displayMs), false, lastDisplay, alpha)
       lastDisplay = snapshot
       return changed ? 'display' : 'none'
     },
     render(state: GameState): RenderKind {
       if (lastState === state) return 'none'
+
+      const isChallengeLive = state.mode === 'challenge' && state.phase === 'running' && !state.isReadoutHidden
+      if (!isChallengeLive) {
+        lastLiveReadout = null
+      }
 
       const flashing = state.phase === 'exploded' && state.isExplosionFlashing
       const modalChanged = lastState !== null && lastModalMode !== state.pendingSwitchMode
@@ -712,7 +708,10 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
         drawModeRegion(ctx, box, state)
         drawCenterRegion(ctx, box, state, false)
         drawPrimaryRegion(ctx, box, state, false, false)
-        const { snapshot } = renderDisplaySpec(ctx, box, getDisplaySpec(state), flashing, null, 1)
+        const useCachedLive = isChallengeLive && lastLiveReadout !== null && lastLiveReadout.displayMs > state.displayMs
+        const displaySpec = useCachedLive && lastLiveReadout ? makeLiveSpec(lastLiveReadout.displayMs) : getDisplaySpec(state)
+        const displayAlpha = useCachedLive && lastLiveReadout ? lastLiveReadout.alpha : 1
+        const { snapshot } = renderDisplaySpec(ctx, box, displaySpec, flashing, null, displayAlpha)
         if (state.pendingSwitchMode !== null) {
           drawSwitchModalOverlay(ctx, box, state.pendingSwitchMode)
         }
