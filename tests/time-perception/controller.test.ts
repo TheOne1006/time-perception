@@ -16,11 +16,17 @@ Object.assign(globalThis, {
 const { render, unmountComponentAtNode } = require('@tarojs/react')
 const { document } = require('@tarojs/runtime')
 
-function mountController(t: TestContext, surface: Surface = 'landing') {
+function mountController(
+  t: TestContext,
+  surface: Surface = 'landing',
+  options?: Parameters<typeof useGameController>[1],
+) {
   const container = document.createElement('view')
   let game: ReturnType<typeof useGameController>
+  let renderCount = 0
   function Panel() {
-    game = useGameController(surface)
+    renderCount += 1
+    game = useGameController(surface, options)
     return null
   }
   act(() => {
@@ -31,7 +37,9 @@ function mountController(t: TestContext, surface: Surface = 'landing') {
       unmountComponentAtNode(container)
     })
   })
-  return () => game
+  return Object.assign(() => game, {
+    getRenderCount: () => renderCount,
+  })
 }
 
 it('时间炸弹提前 1 毫秒唤醒时，剩余时间归零后仍会自动爆炸', t => {
@@ -67,17 +75,29 @@ it('时间炸弹交接暂停时不会爆炸，继续后只等剩余时间', t =>
   assert.equal(game().state.phase, 'exploded')
 })
 
-it('计时挑战从点击开始算满 3000 毫秒就隐藏读数，无需等下一帧', t => {
+it('计时挑战前 3 秒实时读数旁路 React 根组件渲染，满 3000 毫秒精准提交一次隐藏态', t => {
   t.mock.timers.enable()
-  const game = mountController(t)
+  const liveSamples: number[] = []
+  const game = mountController(t, 'landing', {
+    onLiveReadout(displayMs) {
+      liveSamples.push(displayMs)
+    },
+  })
   act(() => game().handleAction({ type: 'primary' }))
+  const rendersAfterStart = game.getRenderCount()
 
-  act(() => t.mock.timers.tick(2999))
-  assert.ok(game().state.displayMs > 0)
+  for (let i = 0; i < 15; i++) {
+    act(() => t.mock.timers.tick(33))
+  }
+  act(() => t.mock.timers.tick(2999 - 15 * 33))
+  assert.ok(liveSamples.length > 10, '前 3 秒应通过旁路回调持续推送实时读数')
+  assert.equal(game.getRenderCount(), rendersAfterStart, '前 3 秒实时读数不应触发 React 重渲染')
   assert.equal(game().state.isReadoutHidden, false)
+
   act(() => t.mock.timers.tick(1))
   assert.equal(game().state.isReadoutHidden, true)
   assert.equal(game().state.phase, 'running')
+  assert.equal(game.getRenderCount(), rendersAfterStart + 1, '仅在 3000ms 隐藏瞬间提交一次 React 状态')
 })
 
 it('落地页斜滑起手后再横移也不调秒，松手后可重新横滑', t => {

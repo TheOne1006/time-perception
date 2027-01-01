@@ -98,7 +98,7 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.deepEqual(landing.filter(zone => zone.action.type !== 'dial'), card)
   })
 
-  it('同值重复操作返回 none（0 重绘），计时挑战前 3 秒仅触发 display 局部重绘，隐藏后与时间炸弹 0 实时重绘', () => {
+  it('同值重复操作返回 none（0 重绘），单数位变化仅按位 Diff 重绘 1 个槽位且不重绘外壳与「秒」字', () => {
     const { canvas, stats } = createMockCanvas(343, 436)
     const renderer = createPanelRenderer(canvas)
 
@@ -111,18 +111,34 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.equal(renderer.render(setTargetSeconds(idle, 10)), 'none')
     assert.deepEqual(stats(), beforeSame)
 
-    // 开始 10 秒计时挑战 -> 整板重绘一次（收起调秒与预设）
+    // 开始 10 秒计时挑战 -> 仅局部重绘动态脏区（不重绘静态外壳）
+    const beforeStart = stats()
     const run = pressPrimary(idle, 1000)
-    assert.equal(renderer.render(run), 'full')
+    assert.equal(renderer.render(run), 'partial')
+    assert.equal(stats().fillRectCalls, beforeStart.fillRectCalls)
 
-    // 前 3 秒实时读数 -> 仅触发 display 局部重绘（不重绘外壳背景 fillRect）
-    const beforeLocal = stats()
-    const t1 = tick(run, 1500)
+    // 00.01 -> 00.02 单数位变化：仅清空并重绘末位 1 个槽位，不重绘「秒」字
+    const t1 = tick(run, 1010) // 00.01
     assert.equal(renderer.render(t1), 'display')
-    assert.equal(stats().fillRectCalls, beforeLocal.fillRectCalls)
+    const beforeSingleDigit = stats()
+    const t2 = tick(t1, 1020) // 00.02
+    assert.equal(renderer.render(t2), 'display')
+    const afterSingleDigit = stats()
+    // 仅 1 次槽位 fillRect 清空，0 次 fillText（未重绘「秒」），且多边形填充数等于数字 2 的 5 段
+    assert.equal(afterSingleDigit.fillRectCalls - beforeSingleDigit.fillRectCalls, 1)
+    assert.equal(afterSingleDigit.fillTextCalls - beforeSingleDigit.fillTextCalls, 0)
+    assert.equal(afterSingleDigit.fillCalls - beforeSingleDigit.fillCalls, 5)
+
+    // 通过 updateLiveReadout 直接旁路更新 00.02 -> 00.03（同样只重绘末位 1 槽，数字 3 为 5 段）
+    const beforeBypass = stats()
+    assert.equal(renderer.updateLiveReadout(30), 'display')
+    const afterBypass = stats()
+    assert.equal(afterBypass.fillRectCalls - beforeBypass.fillRectCalls, 1)
+    assert.equal(afterBypass.fillTextCalls - beforeBypass.fillTextCalls, 0)
+    assert.equal(afterBypass.fillCalls - beforeBypass.fillCalls, 5)
 
     // 到达 3 秒隐藏读数 -> 局部清空一次数字窗
-    const tHide = tick(t1, 4000)
+    const tHide = tick(t2, 4000)
     assert.equal(renderer.render(tHide), 'display')
 
     // 隐藏后继续 tick -> 0 重绘
@@ -130,11 +146,14 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.equal(renderer.render(tick(tHide, 7000)), 'none')
     assert.deepEqual(stats(), beforeHiddenTick)
 
-    // 时间炸弹全程 0 实时读数重绘
+    // 待机态切到时间炸弹仅重绘模式拨片（不重绘外壳与中央区刻度）且运行全程 0 实时读数重绘
+    assert.equal(renderer.render(idle), 'partial')
     const bombIdle = selectMode(adjustTargetSeconds(idle, 0), 'bomb')
-    assert.equal(renderer.render(bombIdle), 'full')
+    const beforeBombMode = stats()
+    assert.equal(renderer.render(bombIdle), 'partial')
+    assert.equal(stats().fillRectCalls, beforeBombMode.fillRectCalls)
     const bombRun = pressPrimary(bombIdle, 1000)
-    assert.equal(renderer.render(bombRun), 'full')
+    assert.equal(renderer.render(bombRun), 'partial')
     const beforeBombTick = stats()
     assert.equal(renderer.render(tick(bombRun, 5000)), 'none')
     assert.deepEqual(stats(), beforeBombTick)
@@ -216,7 +235,8 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
       texts.length = 0
       renderer.render(setTargetSeconds(createInitialState('landing'), seconds))
       return {
-        clearedDisplay: fills.includes('#000000'),
+        // 中央刻度槽本身占 1 次 #000000 plate；整窗重绘数字窗会额外多出 1 次 #000000 plate
+        clearedDisplayWindow: fills.filter(c => c === '#000000').length >= 2,
         hasNarrowOneShift: translates.some(([x]) => x === -70),
         cyanCaps: fills.filter(c => c === '#00f2f5').length,
       }
@@ -226,13 +246,13 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     const r100 = inspect(100)
     const r120 = inspect(120)
     const rBack99 = inspect(99)
-    assert.equal(r99.clearedDisplay, true)
+    assert.equal(r99.clearedDisplayWindow, true)
     assert.equal(r99.hasNarrowOneShift, false)
-    assert.equal(r100.clearedDisplay, true)
+    assert.equal(r100.clearedDisplayWindow, true)
     assert.equal(r100.hasNarrowOneShift, true)
-    assert.equal(r120.clearedDisplay, true)
-    assert.equal(r120.hasNarrowOneShift, true)
-    assert.equal(rBack99.clearedDisplay, true)
+    // 100 -> 120 布局不变，走按位槽级 Diff（不整窗重画数字窗 #000000 plate）
+    assert.equal(r120.clearedDisplayWindow, false)
+    assert.equal(rBack99.clearedDisplayWindow, true)
     assert.equal(rBack99.hasNarrowOneShift, false)
 
     // 10 秒匹配 10秒预设（比非预设 37 秒多 1 个青色键帽）

@@ -1,5 +1,5 @@
 import { PRESET_SECONDS } from './config'
-import { getDisplaySpec, getPrimaryLabel, type GameState } from './game'
+import { formatCents, getDisplaySpec, getPrimaryLabel, type DisplaySpec, type GameState } from './game'
 import { computeLayout, getHitZones, type HitZone, type LayoutBox, type RowBox } from './layout'
 
 const INK = '#04091c'
@@ -12,7 +12,31 @@ const LED_ALERT = '#ff2a2a'
 const PRIMARY_RED = '#fc1c23'
 const MUTED_TEXT = '#9cb3d9'
 
-const SEGMENTS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
+// 标准 7-bit 七段数码管位掩码：bit0=a(顶), bit1=b(右上), bit2=c(右下), bit3=d(底), bit4=e(左下), bit5=f(左上), bit6=g(中横)
+export const SEGMENT_BITMASK: Readonly<Record<string, number>> = {
+  '0': 0x3f,
+  '1': 0x06,
+  '2': 0x5b,
+  '3': 0x4f,
+  '4': 0x66,
+  '5': 0x6d,
+  '6': 0x7d,
+  '7': 0x07,
+  '8': 0x7f,
+  '9': 0x6f,
+  '-': 0x40,
+}
+
+// 预定义 7 段笔画多边形顶点（a..g），避免每帧动态构造坐标数组
+const SEGMENT_POLYS: readonly (readonly number[])[] = [
+  [13, 12, 25, 0, 72, 0, 84, 12, 72, 24, 25, 24], // a
+  [85, 15, 97, 27, 97, 66, 85, 78, 73, 66, 73, 27], // b
+  [85, 84, 97, 96, 97, 135, 85, 147, 73, 135, 73, 96], // c
+  [13, 150, 25, 138, 72, 138, 84, 150, 72, 162, 25, 162], // d
+  [12, 84, 24, 96, 24, 135, 12, 147, 0, 135, 0, 96], // e
+  [12, 15, 24, 27, 24, 66, 12, 78, 0, 66, 0, 27], // f
+  [13, 81, 25, 69, 72, 69, 84, 81, 72, 93, 25, 93], // g
+]
 
 export interface Canvas2DLike {
   fillStyle: string
@@ -47,13 +71,18 @@ export interface PanelCanvas {
   readonly height: number
 }
 
-export type RenderKind = 'none' | 'display' | 'full'
+export type RenderKind = 'none' | 'display' | 'partial' | 'full'
 
-function poly(ctx: Canvas2DLike, color: string, ...p: number[]) {
+interface DisplaySnapshot {
+  readonly layoutKey: string
+  readonly text: string
+}
+
+function poly(ctx: Canvas2DLike, color: string, coords: readonly number[]) {
   ctx.fillStyle = color
   ctx.beginPath()
-  ctx.moveTo(p[0], p[1])
-  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1])
+  ctx.moveTo(coords[0], coords[1])
+  for (let i = 2; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1])
   ctx.closePath()
   ctx.fill()
 }
@@ -61,9 +90,7 @@ function poly(ctx: Canvas2DLike, color: string, ...p: number[]) {
 function plate(ctx: Canvas2DLike, color: string, x: number, y: number, w: number, height: number, cut: number) {
   const r = x + w
   const b = y + height
-  poly(
-    ctx,
-    color,
+  poly(ctx, color, [
     x + cut,
     y,
     r - cut,
@@ -80,7 +107,7 @@ function plate(ctx: Canvas2DLike, color: string, x: number, y: number, w: number
     b - cut,
     x,
     y + cut,
-  )
+  ])
 }
 
 function drawLabel(ctx: Canvas2DLike, text: string, x: number, y: number, size: number, color: string, italic = true) {
@@ -104,31 +131,89 @@ function drawCap(ctx: Canvas2DLike, x: number, row: RowBox, w: number, selected:
   plate(ctx, selected ? CYAN : KEY, x + 6, row.y + 6, w - 12, row.height - 23, 15)
 }
 
-export function drawDisplayWindow(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
-  const { y: sy, height: sh } = box.screen
-  ctx.save()
-  // 仅清空并重绘黑色数字窗内部，确保 99 ↔ 100 往返零残影。
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
-  plate(ctx, flashing ? '#2c0205' : '#000000', 63, sy + 16, 624, sh - 32, 33)
+function drawSevenSegmentGlyph(ctx: Canvas2DLike, mask: number, color: string): void {
+  for (let bit = 0; bit < 7; bit++) {
+    if ((mask & (1 << bit)) !== 0) {
+      poly(ctx, color, SEGMENT_POLYS[bit])
+    }
+  }
+}
 
-  const spec = getDisplaySpec(state)
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ]
+}
+
+function blendColor(fgHex: string, bgHex: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, alpha))
+  if (clamped >= 0.999) return fgHex
+  if (clamped <= 0.001) return bgHex
+  const [fr, fg, fb] = parseHexRgb(fgHex)
+  const [br, bg, bb] = parseHexRgb(bgHex)
+  const r = Math.round(br + (fr - br) * clamped)
+  const g = Math.round(bg + (fg - bg) * clamped)
+  const b = Math.round(bb + (fb - bb) * clamped)
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+}
+
+function renderDisplaySpec(
+  ctx: Canvas2DLike,
+  box: LayoutBox,
+  spec: DisplaySpec,
+  flashing: boolean,
+  prevSnapshot: DisplaySnapshot | null,
+  alpha = 1,
+): { snapshot: DisplaySnapshot; changed: boolean } {
+  const { y: sy, height: sh } = box.screen
+  const bgColor = flashing ? '#2c0205' : '#000000'
+  const quantizedAlpha = Math.round(Math.max(0, Math.min(1, alpha)) * 100) / 100
+
   if (spec.kind === 'hidden') {
+    const snapshot: DisplaySnapshot = {
+      layoutKey: `hidden|${bgColor}`,
+      text: '',
+    }
+    if (prevSnapshot && prevSnapshot.layoutKey === snapshot.layoutKey) {
+      return { snapshot, changed: false }
+    }
+    ctx.save()
+    plate(ctx, bgColor, 63, sy + 16, 624, sh - 32, 33)
     ctx.restore()
-    return
+    return { snapshot, changed: true }
   }
 
   const digits = spec.text
-  const digitColor = spec.kind === 'exploded' ? LED_ALERT : LED
+  const baseDigitColor = spec.kind === 'exploded' ? LED_ALERT : LED
+  const digitColor = blendColor(baseDigitColor, bgColor, quantizedAlpha)
+  const unitColor = blendColor(WHITE, bgColor, quantizedAlpha)
   const isNarrowOne = spec.kind === 'digits' && spec.narrowHundreds
   const extraFullDigits = !isNarrowOne && digits.length > 5 ? digits.length - 5 : 0
+  const leftGap = !isNarrowOne && extraFullDigits === 0 && digits[0] === '1' ? 73 : 0
+
+  const layoutKey = `${spec.kind}|${digits.length}|${isNarrowOne ? 1 : 0}|${leftGap}|${bgColor}|${digitColor}`
+  const snapshot: DisplaySnapshot = { layoutKey, text: digits }
+
+  if (prevSnapshot && prevSnapshot.layoutKey === layoutKey && prevSnapshot.text === digits) {
+    return { snapshot, changed: false }
+  }
 
   const baseSize = Math.min(1.04, (sh - 46) / 166)
   const scaleDown = extraFullDigits > 0 ? Math.max(0.72, 1 - extraFullDigits * 0.16) : 1
   const size = baseSize * scaleDown
   const wide = Math.max(size, 0.94 * scaleDown)
-
-  const leftGap = !isNarrowOne && extraFullDigits === 0 && digits[0] === '1' ? 73 : 0
   const groupWidth = 454 + (isNarrowOne ? 36 : 0) + extraFullDigits * 106 - leftGap
+
+  const canSlotDiff = prevSnapshot !== null && prevSnapshot.layoutKey === layoutKey && prevSnapshot.text.length === digits.length
+
+  ctx.save()
+  if (!canSlotDiff) {
+    // 布局变化、首次进入或闪红/透明度变化时整窗清屏，确保 99 ↔ 100 往返零残影
+    plate(ctx, bgColor, 63, sy + 16, 624, sh - 32, 33)
+  }
 
   ctx.save()
   ctx.translate(375 - ((groupWidth + 56 + 2 * leftGap) * wide) / 2, sy + sh / 2 - 77 * size)
@@ -138,50 +223,51 @@ export function drawDisplayWindow(ctx: Canvas2DLike, box: LayoutBox, state: Game
   for (let i = 0; i < digits.length; i++) {
     const ch = digits[i]
     if (ch === '.') {
-      plate(ctx, digitColor, 0, 136, 21, 23, 4)
+      if (!canSlotDiff) {
+        plate(ctx, digitColor, 0, 136, 21, 23, 4)
+      }
       ctx.translate(34, 0)
       continue
     }
     if (i === 0 && isNarrowOne) ctx.translate(-70, 0)
-    const on = SEGMENTS[Number(ch)] ?? ''
-    const bar = (y: number) =>
-      poly(ctx, digitColor, 13, y, 25, y - 12, 72, y - 12, 84, y, 72, y + 12, 25, y + 12)
-    const stem = (x: number, y: number) =>
-      poly(ctx, digitColor, x, y, x + 12, y + 12, x + 12, y + 51, x, y + 63, x - 12, y + 51, x - 12, y + 12)
-    if (on.includes('a')) bar(12)
-    if (on.includes('b')) stem(85, 15)
-    if (on.includes('c')) stem(85, 84)
-    if (on.includes('d')) bar(150)
-    if (on.includes('e')) stem(12, 84)
-    if (on.includes('f')) stem(12, 15)
-    if (on.includes('g')) bar(81)
+
+    if (!canSlotDiff) {
+      drawSevenSegmentGlyph(ctx, SEGMENT_BITMASK[ch] ?? 0, digitColor)
+    } else if (prevSnapshot.text[i] !== ch) {
+      // 按位脏矩形 Diff：仅清空并重绘发生变化的单个数字槽
+      ctx.fillStyle = bgColor
+      ctx.fillRect(-3, -3, 103, 168)
+      drawSevenSegmentGlyph(ctx, SEGMENT_BITMASK[ch] ?? 0, digitColor)
+    }
     ctx.translate(106, 0)
   }
   ctx.restore()
 
-  drawLabel(
-    ctx,
-    '秒',
-    375 + (groupWidth / 2 + 13) * wide,
-    sy + sh / 2 + 55 * size,
-    Math.max(30, 41 * size),
-    WHITE,
-  )
+  if (!canSlotDiff) {
+    drawLabel(
+      ctx,
+      '秒',
+      375 + (groupWidth / 2 + 13) * wide,
+      sy + sh / 2 + 55 * size,
+      Math.max(30, 41 * size),
+      unitColor,
+    )
+  }
   ctx.restore()
+  return { snapshot, changed: true }
 }
 
-export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
-  const { h, mode, screen, dial, preset, start } = box
-  const bomb = state.mode === 'bomb'
-  const locked = state.phase !== 'idle'
-  const exploded = state.phase === 'exploded'
-  const flashing = exploded && state.isExplosionFlashing
+export function drawDisplayWindow(ctx: Canvas2DLike, box: LayoutBox, state: GameState, alpha = 1): void {
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+  renderDisplaySpec(ctx, box, getDisplaySpec(state), flashing, null, alpha)
+}
 
+function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): void {
+  const { h, mode, screen, start } = box
   ctx.save()
   ctx.fillStyle = flashing ? '#26030a' : '#030e25'
   ctx.fillRect(0, 0, 750, h)
 
-  // 外壳的侧边缺口跟随显示窗和按键移动
   const a = screen.y + 21
   const b = screen.y + screen.height
   const c = start.y + 14
@@ -189,95 +275,25 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
     const r = 746 - depth
     const base = h - 3 - depth * 0.75
     const notch = Math.min(13, h * 0.012)
-    poly(
-      ctx,
-      color,
-      60,
-      3,
-      696,
-      3,
-      746,
-      53,
-      746,
-      a - 32 - depth * 2,
-      721 - depth,
-      a - depth,
-      746,
-      a + 31,
-      746,
-      b - 22 - depth,
-      727 - depth,
-      b + 10 - depth * 0.4,
-      746,
-      b + 38,
-      746,
-      b + 92,
-      r,
-      b + 92 + depth,
-      r,
-      c - 23,
-      r - 17,
-      c,
-      r,
-      base - 57,
-      r - 47,
-      base,
-      569,
-      base,
-      553,
-      base - notch,
-      234,
-      base - notch,
-      217,
-      base,
-      51 - depth * 0.65,
-      base,
-      3,
-      base - 56 + depth * 0.75,
-      13,
-      c + 12,
-      3,
-      c - 5,
-      3,
-      b + 36,
-      22,
-      b,
-      4,
-      b - 23,
-      4,
-      a + 32,
-      29,
-      a,
-      8,
-      a - 30,
-      8,
-      55,
-    )
+    poly(ctx, color, [
+      60, 3, 696, 3, 746, 53, 746, a - 32 - depth * 2, 721 - depth, a - depth, 746, a + 31,
+      746, b - 22 - depth, 727 - depth, b + 10 - depth * 0.4, 746, b + 38, 746, b + 92,
+      r, b + 92 + depth, r, c - 23, r - 17, c, r, base - 57, r - 47, base, 569, base,
+      553, base - notch, 234, base - notch, 217, base, 51 - depth * 0.65, base,
+      3, base - 56 + depth * 0.75, 13, c + 12, 3, c - 5, 3, b + 36, 22, b, 4, b - 23,
+      4, a + 32, 29, a, 8, a - 30, 8, 55,
+    ])
   }
   shell(flashing ? '#b8323e' : '#8da9cf', 0)
   shell(flashing ? '#fff0f2' : WHITE, 17)
 
   const stripe = mode.y - 10
   for (const x of [588, 627]) {
-    poly(ctx, '#ff1d21', x, stripe + 4, x + stripe * 0.72, 5, x + stripe * 0.72 + 24, 5, x + 24, stripe + 4)
+    poly(ctx, '#ff1d21', [x, stripe + 4, x + stripe * 0.72, 5, x + stripe * 0.72 + 24, 5, x + 24, stripe + 4])
   }
-  poly(ctx, '#ff1d21', 12, h - 55, 32, h - 85, 46, h - 85, 21, h - 44)
-  poly(ctx, '#ff1d21', 26, h - 39, 52, h - 79, 59, h - 69, 35, h - 28)
+  poly(ctx, '#ff1d21', [12, h - 55, 32, h - 85, 46, h - 85, 21, h - 44])
+  poly(ctx, '#ff1d21', [26, h - 39, 52, h - 79, 59, h - 69, 35, h - 28])
 
-  // 模式双拨片
-  const t = mode.y + 10
-  const u = mode.y + mode.height - 11
-  const slope = (u - t) * 0.38
-  plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
-  const unselectedBg = locked ? KEY_LOCKED : KEY
-  const selectedBg = flashing ? PRIMARY_RED : CYAN
-  poly(ctx, bomb ? unselectedBg : selectedBg, 51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27)
-  poly(ctx, bomb ? selectedBg : unselectedBg, 381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u)
-  const titleSize = Math.min(55, mode.height * 0.51)
-  drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? (locked ? MUTED_TEXT : WHITE) : INK)
-  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : locked ? MUTED_TEXT : WHITE)
-
-  // 黑玻璃边框与两侧青灯（短促爆炸闪红期间变红）
   const sy = screen.y
   const sh = screen.height
   plate(ctx, INK, 47, sy, 656, sh, 40)
@@ -286,12 +302,47 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
     ctx.save()
     ctx.translate(edge, sy + sh * 0.52)
     ctx.scale(edge ? -1 : 1, Math.min(1, sh / 230))
-    poly(ctx, INK, 14, -77, 37, -53, 37, 53, 14, 77)
-    poly(ctx, flashing ? PRIMARY_RED : CYAN, 19, -64, 32, -50, 32, 50, 19, 64)
+    poly(ctx, INK, [14, -77, 37, -53, 37, 53, 14, 77])
+    poly(ctx, flashing ? PRIMARY_RED : CYAN, [19, -64, 32, -50, 32, 50, 19, 64])
     ctx.restore()
   }
+  ctx.restore()
+}
 
-  // 中央区域：待开局态显示刻度+五档预设；开局后收起，显示状态或结算信息
+function drawModeRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
+  const { mode } = box
+  const bomb = state.mode === 'bomb'
+  const locked = state.phase !== 'idle'
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+
+  ctx.save()
+  const t = mode.y + 10
+  const u = mode.y + mode.height - 11
+  const slope = (u - t) * 0.38
+  plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
+  const unselectedBg = locked ? KEY_LOCKED : KEY
+  const selectedBg = flashing ? PRIMARY_RED : CYAN
+  poly(ctx, bomb ? unselectedBg : selectedBg, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
+  poly(ctx, bomb ? selectedBg : unselectedBg, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
+  const titleSize = Math.min(55, mode.height * 0.51)
+  drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? (locked ? MUTED_TEXT : WHITE) : INK)
+  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : locked ? MUTED_TEXT : WHITE)
+  ctx.restore()
+}
+
+function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, clearBackground: boolean): void {
+  const { dial, preset } = box
+  const bomb = state.mode === 'bomb'
+  const exploded = state.phase === 'exploded'
+  const flashing = exploded && state.isExplosionFlashing
+  const bayY = dial.y
+  const bayH = preset.y + preset.height - dial.y
+
+  ctx.save()
+  if (clearBackground) {
+    plate(ctx, flashing ? '#fff0f2' : WHITE, 24, bayY - 2, 702, bayH + 4, 8)
+  }
+
   if (state.phase === 'idle') {
     const dy = dial.y
     const dh = dial.height
@@ -311,8 +362,8 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
       ctx.fillStyle = CYAN
       ctx.fillRect(372 + i * 25.5, mid + dh * 0.2 - length, 6, length)
     }
-    poly(ctx, INK, 351, dy + 3, 399, dy + 3, 375, dy + 42)
-    poly(ctx, CYAN, 358, dy + 7, 392, dy + 7, 375, dy + 34)
+    poly(ctx, INK, [351, dy + 3, 399, dy + 3, 375, dy + 42])
+    poly(ctx, CYAN, [358, dy + 7, 392, dy + 7, 375, dy + 34])
 
     PRESET_SECONDS.forEach((n, i) => {
       const x = 36 + i * 136
@@ -321,8 +372,6 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
       drawLabel(ctx, `${n}秒`, x + 66, preset.y + preset.height / 2 - 5, Math.min(40, preset.height * 0.4), selected ? INK : WHITE)
     })
   } else {
-    const bayY = dial.y
-    const bayH = preset.y + preset.height - dial.y
     plate(ctx, INK, 41, bayY, 668, bayH, 26)
     plate(ctx, flashing ? '#3d0810' : '#0b1429', 49, bayY + 8, 652, bayH - 16, 20)
 
@@ -350,41 +399,58 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
       drawLabel(ctx, hint, 375, line2Y, Math.min(34, bayH * 0.2), MUTED_TEXT, false)
     }
   }
+  ctx.restore()
+}
 
-  // 底部主键
+function drawPrimaryRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
+  const { start } = box
   const py = start.y
   const ph = start.height
+  ctx.save()
   plate(ctx, INK, 58, py, 634, ph, 43)
   plate(ctx, PRIMARY_RED, 68, py + 8, 614, ph - 30, 36)
-  poly(ctx, WHITE, 92, py + 62, 120, py + 20, 171, py + 18)
+  poly(ctx, WHITE, [92, py + 62, 120, py + 20, 171, py + 18])
   ctx.save()
   ctx.translate(375, py + ph / 2 - 9)
   ctx.scale(1.18, 1)
   drawLabel(ctx, getPrimaryLabel(state), 0, 0, Math.min(104, (ph - 30) * 0.74), WHITE)
   ctx.restore()
-
   ctx.restore()
+}
 
-  // 绘制数字窗
+export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+  drawStaticShell(ctx, box, flashing)
+  drawModeRegion(ctx, box, state)
+  drawCenterRegion(ctx, box, state, false)
+  drawPrimaryRegion(ctx, box, state)
   drawDisplayWindow(ctx, box, state)
 }
 
-function canUseLocalDisplayRedraw(prev: GameState, next: GameState): boolean {
-  return (
-    prev.phase === 'running' &&
-    next.phase === 'running' &&
-    prev.mode === 'challenge' &&
-    next.mode === 'challenge' &&
-    prev.targetSeconds === next.targetSeconds &&
-    prev.surface === next.surface &&
-    (prev.displayMs !== next.displayMs || prev.isReadoutHidden !== next.isReadoutHidden)
-  )
+function modeRegionKey(state: GameState): string {
+  const locked = state.phase !== 'idle' ? 1 : 0
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
+  return `${state.mode}|${locked}|${flashing}`
+}
+
+function centerRegionKey(state: GameState): string {
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
+  if (state.phase === 'idle') {
+    return `idle|${state.targetSeconds}|${flashing}`
+  }
+  const resultKey = state.result ? `${state.result.deviationText}|${state.result.rating.display}` : ''
+  return `${state.phase}|${state.mode}|${state.targetSeconds}|${flashing}|${resultKey}`
+}
+
+function primaryRegionKey(state: GameState): string {
+  return getPrimaryLabel(state)
 }
 
 export interface PanelRenderer {
   readonly box: LayoutBox
   getHitZones(state: GameState): HitZone[]
   render(state: GameState): RenderKind
+  updateLiveReadout(displayMs: number, alpha?: number): RenderKind
 }
 
 export function createPanelRenderer({ node, width, height }: PanelCanvas): PanelRenderer {
@@ -396,22 +462,85 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   ctx.scale(node.width / 750, node.height / box.h)
 
   let lastState: GameState | null = null
+  let lastShellFlashing: boolean | null = null
+  let lastModeKey: string | null = null
+  let lastCenterKey: string | null = null
+  let lastPrimaryKey: string | null = null
+  let lastDisplay: DisplaySnapshot | null = null
 
   return {
     box,
     getHitZones(state: GameState) {
       return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface)
     },
+    updateLiveReadout(displayMs: number, alpha = 1): RenderKind {
+      const text = formatCents(Math.floor(Math.max(0, displayMs) / 10))
+      const spec: DisplaySpec = {
+        kind: 'digits',
+        text,
+        narrowHundreds: text.length === 6 && text[0] === '1',
+      }
+      const { snapshot, changed } = renderDisplaySpec(ctx, box, spec, false, lastDisplay, alpha)
+      lastDisplay = snapshot
+      return changed ? 'display' : 'none'
+    },
     render(state: GameState): RenderKind {
       if (lastState === state) return 'none'
-      if (lastState && canUseLocalDisplayRedraw(lastState, state)) {
-        drawDisplayWindow(ctx, box, state)
+
+      const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+      const needFullShell = lastState === null || lastShellFlashing !== flashing
+
+      if (needFullShell) {
+        drawStaticShell(ctx, box, flashing)
+        drawModeRegion(ctx, box, state)
+        drawCenterRegion(ctx, box, state, false)
+        drawPrimaryRegion(ctx, box, state)
+        const { snapshot } = renderDisplaySpec(ctx, box, getDisplaySpec(state), flashing, null, 1)
         lastState = state
-        return 'display'
+        lastShellFlashing = flashing
+        lastModeKey = modeRegionKey(state)
+        lastCenterKey = centerRegionKey(state)
+        lastPrimaryKey = primaryRegionKey(state)
+        lastDisplay = snapshot
+        return 'full'
       }
-      drawMechaFull(ctx, box, state)
+
+      const nextModeKey = modeRegionKey(state)
+      const nextCenterKey = centerRegionKey(state)
+      const nextPrimaryKey = primaryRegionKey(state)
+      let nonDisplayDirty = false
+
+      if (nextModeKey !== lastModeKey) {
+        drawModeRegion(ctx, box, state)
+        lastModeKey = nextModeKey
+        nonDisplayDirty = true
+      }
+
+      if (nextCenterKey !== lastCenterKey) {
+        drawCenterRegion(ctx, box, state, true)
+        lastCenterKey = nextCenterKey
+        nonDisplayDirty = true
+      }
+
+      if (nextPrimaryKey !== lastPrimaryKey) {
+        drawPrimaryRegion(ctx, box, state)
+        lastPrimaryKey = nextPrimaryKey
+        nonDisplayDirty = true
+      }
+
+      const { snapshot, changed: displayChanged } = renderDisplaySpec(
+        ctx,
+        box,
+        getDisplaySpec(state),
+        flashing,
+        lastDisplay,
+        1,
+      )
+      lastDisplay = snapshot
       lastState = state
-      return 'full'
+
+      if (nonDisplayDirty) return 'partial'
+      return displayChanged ? 'display' : 'none'
     },
   }
 }

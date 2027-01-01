@@ -19,6 +19,10 @@ export interface TouchPointLike {
   readonly pageY?: number
 }
 
+export interface GameControllerOptions {
+  readonly onLiveReadout?: (displayMs: number, alpha: number) => void
+}
+
 function readPoint(point?: TouchPointLike): { x: number; y: number } | null {
   if (!point) return null
   const x = point.clientX ?? point.pageX
@@ -27,9 +31,11 @@ function readPoint(point?: TouchPointLike): { x: number; y: number } | null {
   return { x, y }
 }
 
-export function useGameController(surface: Surface) {
+export function useGameController(surface: Surface, options?: GameControllerOptions) {
   const [state, setState] = useState<GameState>(() => createInitialState(surface))
   const dragOrigin = useRef<{ x: number; y: number; baseSeconds: number; lockedAxis: 'none' | 'x' | 'y' } | null>(null)
+  const onLiveReadoutRef = useRef(options?.onLiveReadout)
+  onLiveReadoutRef.current = options?.onLiveReadout
 
   const handleAction = useCallback(
     (action: HitAction) => {
@@ -100,23 +106,34 @@ export function useGameController(surface: Surface) {
 
   const deadlineMs = getTimerDeadlineMs(state)
   const challenge = state.mode === 'challenge'
+  const startedAtMs = state.startedAtMs
   useEffect(() => {
     if (deadlineMs === null) return
 
     let timeout: ReturnType<typeof setTimeout>
+    let lastLiveMs = -1
     const update = () => {
       const nowMs = Date.now()
       const remainingMs = deadlineMs - nowMs
       if (remainingMs > 0) {
-        // 计时挑战最后一帧只等到隐藏时刻。时间炸弹提前唤醒时只补等剩余时间。
+        // 计时挑战前 3 秒实时读数旁路 React 根组件，直接驱动数字窗局部刷新；时间炸弹只补等剩余时间。
         timeout = setTimeout(update, challenge ? Math.min(33, remainingMs) : remainingMs)
         if (!challenge) return
+        if (startedAtMs !== null) {
+          const segMs = Math.max(0, nowMs - startedAtMs)
+          const quantizedMs = Math.floor(segMs / 10) * 10
+          if (quantizedMs !== lastLiveMs) {
+            lastLiveMs = quantizedMs
+            onLiveReadoutRef.current?.(quantizedMs, 1)
+          }
+        }
+        return
       }
       setState(current => tick(current, nowMs))
     }
     update()
     return () => clearTimeout(timeout)
-  }, [deadlineMs, challenge])
+  }, [deadlineMs, challenge, startedAtMs])
 
   return {
     state,

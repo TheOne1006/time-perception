@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
@@ -7,12 +7,18 @@ import { useGameController } from '../../../../shared/time-perception/use-game-c
 import './index.css'
 
 export default function IndexPage() {
-  const { state, handleAction, resetToInitial } = useGameController('card')
+  const rendererRef = useRef<PanelRenderer | undefined>(undefined)
+  const { state, handleAction, resetToInitial } = useGameController('card', {
+    onLiveReadout: (displayMs, alpha) => {
+      rendererRef.current?.updateLiveReadout(displayMs, alpha)
+    },
+  })
 
   const [taro, setTaro] = useState<openCardTaro>()
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [renderer, setRenderer] = useState<PanelRenderer>()
+  rendererRef.current = renderer
   const [failed, setFailed] = useState(false)
 
   useCardTaro(api => {

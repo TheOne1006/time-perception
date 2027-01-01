@@ -4,7 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
+
+## Verification
+
+- `node --import tsx --test tests/time-perception/*.test.ts`：26/26 通过（含按位 Diff 槽级重绘、四脏区分治与前 3 秒旁路 React 0 重渲染测试）。
+- `./node_modules/.bin/tsc --noEmit` 与 `./opencard/node_modules/.bin/tsc -p opencard/tsconfig.json --noEmit`：双端零报错通过。
 
 - [ ] 数字读数单数位变化（如 00.01 到 00.02 或调秒 ±1）仅清空并重绘发生变化的数位槽，不重绘未变数位、小数点与「秒」字
 - [ ] 99 与 100 往返切换时正确触发整窗重绘，窄百位出现与移除无残影

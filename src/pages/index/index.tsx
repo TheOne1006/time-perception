@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
@@ -6,6 +6,7 @@ import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../..
 import { useGameController } from '../../../shared/time-perception/use-game-controller'
 
 export default function Index() {
+  const rendererRef = useRef<PanelRenderer | undefined>(undefined)
   const {
     state,
     handleAction,
@@ -13,9 +14,14 @@ export default function Index() {
     handleDialTouchMove,
     handleDialTouchEnd,
     resetToInitial,
-  } = useGameController('landing')
+  } = useGameController('landing', {
+    onLiveReadout: (displayMs, alpha) => {
+      rendererRef.current?.updateLiveReadout(displayMs, alpha)
+    },
+  })
 
   const [renderer, setRenderer] = useState<PanelRenderer>()
+  rendererRef.current = renderer
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [failed, setFailed] = useState(false)
