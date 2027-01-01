@@ -50,6 +50,21 @@ describe('Douyin sandbox preview sync protection', () => {
     assert.throws(() => stage(root, base, base, 'c'), /Sandbox changed outside CI/)
   })
 
+  it('兼容旧版 Python preview.py 生成的 github-preview.json 摘要并平滑升级为 Node 摘要', t => {
+    const { root, base } = makeSandbox(t)
+    const prevPrContent = Buffer.from('from-python-pr')
+    fs.writeFileSync(path.join(root, 'src/file'), prevPrContent)
+    // Python json.dumps({'src/file': sha256('from-python-pr')}, sort_keys=True) has spaces after ':' and ','
+    const crypto = process.getBuiltinModule('node:crypto')
+    const fileHash = crypto.createHash('sha256').update(prevPrContent).digest('hex')
+    const pythonJson = `{"src/file": "${fileHash}"}`
+    const pythonDigest = crypto.createHash('sha256').update(pythonJson).digest('hex')
+    fs.writeFileSync(path.join(root, MARKER), JSON.stringify({ revision: 'oldpy', digest: pythonDigest }) + '\n')
+
+    assert.equal(stage(root, base, { 'src/file': Buffer.from('next-node-pr') }, 'newnode'), false)
+    assert.equal(fs.readFileSync(path.join(root, 'src/file'), 'utf8'), 'next-node-pr')
+  })
+
   it('检测到符号链接时直接拒绝同步', t => {
     const { root, base } = makeSandbox(t)
     fs.symlinkSync('/tmp', path.join(root, 'src/link'))

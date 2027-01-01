@@ -63,8 +63,10 @@ jobs:
           pnpm exec eslint src shared
           pnpm --dir opencard exec eslint src
 
-      - name: Feed 卡片配置静态校验
-        run: pnpm run validate-feed-card
+      - name: Feed 卡片配置静态校验（纯 Node 离线）
+        run: |
+          node --test --test-reporter=spec .github/validate-feed-card-static.test.mjs
+          node .github/validate-feed-card-static.mjs
 
       - name: 运行无浏览器单元测试
         shell: bash

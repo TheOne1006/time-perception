@@ -77,14 +77,26 @@ export function snapshot(revision) {
   return files
 }
 
-export function fingerprint(files) {
+function sortedHashes(files) {
   const entries = files instanceof Map ? [...files.entries()] : Object.entries(files)
   const sorted = {}
   for (const key of entries.map(([k]) => k).sort()) {
     const value = files instanceof Map ? files.get(key) : files[key]
     sorted[key] = crypto.createHash('sha256').update(value).digest('hex')
   }
-  return crypto.createHash('sha256').update(JSON.stringify(sorted)).digest('hex')
+  return sorted
+}
+
+export function fingerprint(files) {
+  return crypto.createHash('sha256').update(JSON.stringify(sortedHashes(files))).digest('hex')
+}
+
+function legacyPythonFingerprint(files) {
+  const sorted = sortedHashes(files)
+  const escapeAscii = str =>
+    JSON.stringify(str).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  const pairs = Object.keys(sorted).map(k => `${escapeAscii(k)}: ${escapeAscii(sorted[k])}`)
+  return crypto.createHash('sha256').update(`{${pairs.join(', ')}}`).digest('hex')
 }
 
 function mapsEqual(a, b) {
@@ -136,7 +148,7 @@ export function stage(root, baseInput, targetInput, revision) {
       throw new Error('Sandbox changed outside CI. Reconcile the changes before retrying.')
     }
     const markerData = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
-    if (markerData.digest !== fingerprint(current)) {
+    if (markerData.digest !== fingerprint(current) && markerData.digest !== legacyPythonFingerprint(current)) {
       throw new Error('Sandbox changed outside CI. Reconcile the changes before retrying.')
     }
   }
