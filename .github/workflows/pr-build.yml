@@ -44,11 +44,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir opencard install --ignore-workspace --frozen-lockfile
-      - name: 编译卡面、落地页并核验产物
+      - name: 编译卡面、落地页并检查路由
         run: |
           pnpm --dir opencard run build
           pnpm run build
           pnpm run build:tt
+          pnpm run check-routes
           test -s opencard/dist/app.json
           test -s dist-tt/app.json
       - name: 保存抖音测试构建

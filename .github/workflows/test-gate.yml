@@ -63,10 +63,8 @@ jobs:
           pnpm exec eslint src shared
           pnpm --dir opencard exec eslint src
 
-      - name: Feed 卡片与路由静态校验
-        run: |
-          pnpm run validate-feed-card
-          pnpm run check-routes
+      - name: Feed 卡片配置静态校验
+        run: pnpm run validate-feed-card
 
       - name: 运行无浏览器单元测试
         shell: bash
@@ -87,5 +85,5 @@ jobs:
             echo "### 前置测试校验结果"
             echo "- 校验提交：\`${{ inputs.ref || github.sha }}\`"
             echo "- 运行环境：Ubuntu 24.04 · 纯 Node 24.12.0（零 Python、无浏览器依赖）"
-            echo "- 覆盖项：沙箱同步保护测试、双端 TypeScript、双端 ESLint、Feed 卡片与路由校验、全量单元测试"
+            echo "- 覆盖项：沙箱同步保护测试、双端 TypeScript、双端 ESLint、Feed 卡片配置校验、全量单元测试"
           } >> "$GITHUB_STEP_SUMMARY"
