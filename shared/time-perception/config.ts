@@ -14,6 +14,11 @@ export const PRESET_SECONDS = [5, 10, 20, 60, 90] as const
 
 export const CHALLENGE_VISIBLE_THRESHOLD_SECONDS = 6
 export const CHALLENGE_VISIBLE_WINDOW_MS = 3000
+export const CHALLENGE_FADE_START_MS = 2000
+export const CHALLENGE_FADE_DURATION_MS = 1000
+export const READOUT_ALPHA_QUANTIZE_STEPS = 20
+export const HIDDEN_DASH_TEXT = '--.--'
+export const DASH_LED_ALPHA = 0.72
 export const BOMB_EXPLOSION_FLASH_MS = 450
 
 export const SURFACE_CONFIG: Record<Surface, SurfaceConfig> = {

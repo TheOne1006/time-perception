@@ -75,29 +75,74 @@ it('时间炸弹交接暂停时不会爆炸，继续后只等剩余时间', t =>
   assert.equal(game().state.phase, 'exploded')
 })
 
-it('计时挑战前 3 秒实时读数旁路 React 根组件渲染，满 3000 毫秒精准提交一次隐藏态', t => {
+it('计时挑战前 3 秒旁路推送实时读数与 2–3s 呼吸渐隐 alpha，满 3000ms 精准提交一次隐藏态', t => {
   t.mock.timers.enable()
-  const liveSamples: number[] = []
+  const liveSamples: Array<{ ms: number; alpha: number }> = []
   const game = mountController(t, 'landing', {
-    onLiveReadout(displayMs) {
-      liveSamples.push(displayMs)
+    onLiveReadout(displayMs, alpha) {
+      liveSamples.push({ ms: displayMs, alpha })
     },
   })
   act(() => game().handleAction({ type: 'primary' }))
   const rendersAfterStart = game.getRenderCount()
 
-  for (let i = 0; i < 15; i++) {
+  // 逐帧推进至 2970ms（90 * 33ms），覆盖 0–2s 全亮与 2–3s 渐隐窗口
+  for (let i = 0; i < 90; i++) {
     act(() => t.mock.timers.tick(33))
   }
-  act(() => t.mock.timers.tick(2999 - 15 * 33))
-  assert.ok(liveSamples.length > 10, '前 3 秒应通过旁路回调持续推送实时读数')
-  assert.equal(game.getRenderCount(), rendersAfterStart, '前 3 秒实时读数不应触发 React 重渲染')
+  act(() => t.mock.timers.tick(2999 - 90 * 33))
+
+  const fullBright = liveSamples.filter(s => s.ms <= 2000)
+  const fading = liveSamples.filter(s => s.ms > 2000)
+  assert.ok(fullBright.length > 10 && fullBright.every(s => s.alpha === 1), '0–2s 应保持全亮 alpha=1')
+  assert.ok(fading.length > 5 && fading.some(s => s.alpha < 1 && s.alpha > 0), '2–3s 应推送平滑递减 alpha')
+  assert.equal(game.getRenderCount(), rendersAfterStart, '前 3 秒实时读数与渐隐不应触发 React 重渲染')
   assert.equal(game().state.isReadoutHidden, false)
 
   act(() => t.mock.timers.tick(1))
   assert.equal(game().state.isReadoutHidden, true)
   assert.equal(game().state.phase, 'running')
   assert.equal(game.getRenderCount(), rendersAfterStart + 1, '仅在 3000ms 隐藏瞬间提交一次 React 状态')
+})
+
+it('时间炸弹运行中打开切模式确认框不暂停后台计时，到期自动关窗爆炸', t => {
+  t.mock.timers.enable()
+  const game = mountController(t, 'card')
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  act(() => game().handleAction({ type: 'primary' }))
+  act(() => t.mock.timers.tick(4000))
+
+  // 打开确认弹窗，后台定时器不中断
+  act(() => game().handleAction({ type: 'mode', mode: 'challenge' }))
+  assert.equal(game().state.pendingSwitchMode, 'challenge')
+  assert.equal(game().state.phase, 'running')
+
+  // 继续推进剩余 6000ms，炸弹爆炸并自动关闭弹窗
+  act(() => t.mock.timers.tick(6000))
+  assert.equal(game().state.phase, 'exploded')
+  assert.equal(game().state.pendingSwitchMode, null)
+})
+
+it('计时挑战运行中切模式确认与取消动作均正确流转', t => {
+  t.mock.timers.enable()
+  const game = mountController(t, 'card')
+  act(() => game().handleAction({ type: 'preset', seconds: 20 }))
+  act(() => game().handleAction({ type: 'primary' }))
+  act(() => t.mock.timers.tick(500))
+
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  assert.equal(game().state.pendingSwitchMode, 'bomb')
+
+  act(() => game().handleAction({ type: 'cancel-mode-switch' }))
+  assert.equal(game().state.pendingSwitchMode, null)
+  assert.equal(game().state.phase, 'running')
+
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  act(() => game().handleAction({ type: 'confirm-mode-switch' }))
+  assert.equal(game().state.mode, 'bomb')
+  assert.equal(game().state.phase, 'idle')
+  assert.equal(game().state.targetSeconds, 20)
+  assert.equal(game().state.pendingSwitchMode, null)
 })
 
 it('落地页斜滑起手后再横移也不调秒，松手后可重新横滑', t => {

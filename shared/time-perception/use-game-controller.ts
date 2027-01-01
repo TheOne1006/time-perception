@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
+  cancelModeSwitch,
+  computeChallengeReadoutAlpha,
+  confirmModeSwitch,
   createInitialState,
   getTimerDeadlineMs,
   pressPrimary,
+  quantizeReadoutAlpha,
   selectMode,
   setTargetSeconds,
+  shouldEmitLiveReadout,
   tick,
   type GameState,
 } from './game'
@@ -45,6 +50,10 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
         switch (action.type) {
           case 'mode':
             return selectMode(current, action.mode)
+          case 'cancel-mode-switch':
+            return cancelModeSwitch(current)
+          case 'confirm-mode-switch':
+            return confirmModeSwitch(current)
           case 'adjust':
             return adjustTargetSeconds(current, action.delta)
           case 'preset':
@@ -97,7 +106,12 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
     dragOrigin.current = null
     const defaultSeconds = SURFACE_CONFIG[surface].defaultSeconds
     setState(current => {
-      if (current.phase === 'idle' && current.mode === 'challenge' && current.targetSeconds === defaultSeconds) {
+      if (
+        current.phase === 'idle' &&
+        current.mode === 'challenge' &&
+        current.targetSeconds === defaultSeconds &&
+        current.pendingSwitchMode === null
+      ) {
         return current
       }
       return createInitialState(surface)
@@ -112,6 +126,7 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
 
     let timeout: ReturnType<typeof setTimeout>
     let lastLiveMs = -1
+    let lastLiveAlpha = -1
     const update = () => {
       const nowMs = Date.now()
       const remainingMs = deadlineMs - nowMs
@@ -122,9 +137,11 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
         if (startedAtMs !== null) {
           const segMs = Math.max(0, nowMs - startedAtMs)
           const quantizedMs = Math.floor(segMs / 10) * 10
-          if (quantizedMs !== lastLiveMs) {
+          const quantizedAlpha = quantizeReadoutAlpha(computeChallengeReadoutAlpha(segMs))
+          if (shouldEmitLiveReadout(lastLiveMs, lastLiveAlpha, quantizedMs, quantizedAlpha)) {
             lastLiveMs = quantizedMs
-            onLiveReadoutRef.current?.(quantizedMs, 1)
+            lastLiveAlpha = quantizedAlpha
+            onLiveReadoutRef.current?.(quantizedMs, quantizedAlpha)
           }
         }
         return

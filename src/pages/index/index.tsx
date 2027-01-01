@@ -95,6 +95,20 @@ export default function Index() {
                 onTouchEnd={handleDialTouchEnd}
                 onTouchCancel={handleDialTouchEnd}
               />
+            ) : action.type === 'primary' ? (
+              <View
+                key={id}
+                ariaLabel={label}
+                style={style}
+                className="absolute z-10"
+                onTouchStart={() => rendererRef.current?.setPrimaryPressed(true)}
+                onTouchEnd={() => rendererRef.current?.setPrimaryPressed(false)}
+                onTouchCancel={() => rendererRef.current?.setPrimaryPressed(false)}
+                onClick={() => {
+                  rendererRef.current?.setPrimaryPressed(false)
+                  handleAction(action)
+                }}
+              />
             ) : (
               <View
                 key={id}

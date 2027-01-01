@@ -1,8 +1,12 @@
 import {
   BOMB_EXPLOSION_FLASH_MS,
+  CHALLENGE_FADE_DURATION_MS,
+  CHALLENGE_FADE_START_MS,
   CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
   CHALLENGE_VISIBLE_WINDOW_MS,
+  HIDDEN_DASH_TEXT,
   RATING_RULES,
+  READOUT_ALPHA_QUANTIZE_STEPS,
   SURFACE_CONFIG,
   type GameMode,
   type GamePhase,
@@ -26,6 +30,7 @@ export interface GameState {
   readonly maxSeconds: number
   readonly mode: GameMode
   readonly phase: GamePhase
+  readonly pendingSwitchMode: GameMode | null
   readonly targetSeconds: number
   readonly startedAtMs: number | null
   readonly explodedAtMs: number | null
@@ -38,6 +43,7 @@ export interface GameState {
 
 export type DisplaySpec =
   | { readonly kind: 'digits'; readonly text: string; readonly narrowHundreds: boolean }
+  | { readonly kind: 'dash'; readonly text: string }
   | { readonly kind: 'hidden' }
   | { readonly kind: 'exploded'; readonly text: string }
 
@@ -47,6 +53,7 @@ function createExplodedState(state: GameState, totalTargetMs: number, nowMs: num
   return {
     ...state,
     phase: 'exploded',
+    pendingSwitchMode: null,
     startedAtMs: null,
     explodedAtMs: nowMs,
     isExplosionFlashing: true,
@@ -73,6 +80,7 @@ export function createInitialState(surface: Surface): GameState {
     maxSeconds: cfg.maxSeconds,
     mode: 'challenge',
     phase: 'idle',
+    pendingSwitchMode: null,
     targetSeconds: cfg.defaultSeconds,
     startedAtMs: null,
     explodedAtMs: null,
@@ -89,6 +97,27 @@ export function formatCents(cents: number): string {
   const whole = Math.floor(safe / 100)
   const frac = safe % 100
   return `${String(whole).padStart(2, '0')}.${String(frac).padStart(2, '0')}`
+}
+
+export function computeChallengeReadoutAlpha(segMs: number): number {
+  if (segMs <= CHALLENGE_FADE_START_MS) return 1
+  if (segMs >= CHALLENGE_VISIBLE_WINDOW_MS) return 0
+  const t = (segMs - CHALLENGE_FADE_START_MS) / CHALLENGE_FADE_DURATION_MS
+  return 0.5 * (1 + Math.cos(Math.PI * t))
+}
+
+export function quantizeReadoutAlpha(alpha: number, steps = READOUT_ALPHA_QUANTIZE_STEPS): number {
+  const clamped = Math.max(0, Math.min(1, alpha))
+  return Math.round(clamped * steps) / steps
+}
+
+export function shouldEmitLiveReadout(
+  prevMs: number,
+  prevAlpha: number,
+  nextMs: number,
+  nextAlpha: number,
+): boolean {
+  return prevMs !== nextMs || prevAlpha !== nextAlpha
 }
 
 export function evaluateChallenge(actualMs: number, targetSeconds: number): ChallengeResult {
@@ -117,9 +146,55 @@ export function evaluateChallenge(actualMs: number, targetSeconds: number): Chal
   }
 }
 
+export function resetRound(state: GameState): GameState {
+  if (state.phase === 'idle' && state.pendingSwitchMode === null) return state
+  return {
+    ...state,
+    phase: 'idle',
+    pendingSwitchMode: null,
+    startedAtMs: null,
+    explodedAtMs: null,
+    isExplosionFlashing: false,
+    accumulatedMs: 0,
+    displayMs: 0,
+    isReadoutHidden: false,
+    result: null,
+  }
+}
+
 export function selectMode(state: GameState, mode: GameMode): GameState {
-  if (state.phase !== 'idle' || state.mode === mode) return state
-  return { ...state, mode }
+  if (state.mode === mode) {
+    return state.pendingSwitchMode !== null ? { ...state, pendingSwitchMode: null } : state
+  }
+  if (state.phase === 'idle' || state.phase === 'result' || state.phase === 'exploded') {
+    return {
+      ...resetRound(state),
+      mode,
+      pendingSwitchMode: null,
+    }
+  }
+  if (state.pendingSwitchMode === mode) return state
+  return {
+    ...state,
+    pendingSwitchMode: mode,
+  }
+}
+
+export function confirmModeSwitch(state: GameState): GameState {
+  if (state.pendingSwitchMode === null) return state
+  return {
+    ...resetRound(state),
+    mode: state.pendingSwitchMode,
+    pendingSwitchMode: null,
+  }
+}
+
+export function cancelModeSwitch(state: GameState): GameState {
+  if (state.pendingSwitchMode === null) return state
+  return {
+    ...state,
+    pendingSwitchMode: null,
+  }
 }
 
 export function setTargetSeconds(state: GameState, nextSeconds: number): GameState {
@@ -133,22 +208,8 @@ export function adjustTargetSeconds(state: GameState, deltaSeconds: number): Gam
   return setTargetSeconds(state, state.targetSeconds + deltaSeconds)
 }
 
-export function resetRound(state: GameState): GameState {
-  if (state.phase === 'idle') return state
-  return {
-    ...state,
-    phase: 'idle',
-    startedAtMs: null,
-    explodedAtMs: null,
-    isExplosionFlashing: false,
-    accumulatedMs: 0,
-    displayMs: 0,
-    isReadoutHidden: false,
-    result: null,
-  }
-}
-
 export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: GamePhase): GameState {
+  if (state.pendingSwitchMode !== null) return state
   if (expectedPhase !== undefined && state.phase !== expectedPhase) return state
 
   if (state.phase === 'idle') {
@@ -311,7 +372,7 @@ export function getDisplaySpec(state: GameState): DisplaySpec {
   }
   if (state.phase === 'running' || state.phase === 'paused') {
     if (state.isReadoutHidden) {
-      return { kind: 'hidden' }
+      return { kind: 'dash', text: HIDDEN_DASH_TEXT }
     }
     return makeDigitsDisplaySpec(formatCents(Math.floor(state.displayMs / 10)))
   }

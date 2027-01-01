@@ -1,16 +1,45 @@
-import { PRESET_SECONDS } from './config'
-import { formatCents, getDisplaySpec, getPrimaryLabel, type DisplaySpec, type GameState } from './game'
-import { computeLayout, getHitZones, type HitZone, type LayoutBox, type RowBox } from './layout'
+import { DASH_LED_ALPHA, PRESET_SECONDS, type GameMode } from './config'
+import {
+  formatCents,
+  getDisplaySpec,
+  getPrimaryLabel,
+  type DisplaySpec,
+  type GameState,
+  type PrimaryButtonLabel,
+} from './game'
+import {
+  computeLayout,
+  getHitZones,
+  getSwitchModalLayout,
+  type HitZone,
+  type LayoutBox,
+  type RowBox,
+} from './layout'
 
 const INK = '#04091c'
 const CYAN = '#00f2f5'
 const KEY = '#19243e'
-const KEY_LOCKED = '#10182b'
 const WHITE = '#ffffff'
 const LED = '#ff100d'
 const LED_ALERT = '#ff2a2a'
 const PRIMARY_RED = '#fc1c23'
+export const PRIMARY_AMBER = '#ff8a00'
 const MUTED_TEXT = '#9cb3d9'
+export const PRIMARY_PRESS_OFFSET = 6
+
+export interface PrimaryButtonTheme {
+  readonly background: string
+  readonly textColor: string
+  readonly pressedOverlayAlpha: number
+}
+
+export const PRIMARY_BUTTON_COLORS: Readonly<Record<PrimaryButtonLabel, PrimaryButtonTheme>> = {
+  开始: { background: PRIMARY_RED, textColor: WHITE, pressedOverlayAlpha: 0.16 },
+  停止: { background: PRIMARY_RED, textColor: WHITE, pressedOverlayAlpha: 0.16 },
+  暂停: { background: PRIMARY_AMBER, textColor: INK, pressedOverlayAlpha: 0.2 },
+  继续: { background: CYAN, textColor: INK, pressedOverlayAlpha: 0.22 },
+  重置: { background: KEY, textColor: WHITE, pressedOverlayAlpha: 0.16 },
+}
 
 // 标准 7-bit 七段数码管位掩码：bit0=a(顶), bit1=b(右上), bit2=c(右下), bit3=d(底), bit4=e(左下), bit5=f(左上), bit6=g(中横)
 export const SEGMENT_BITMASK: Readonly<Record<string, number>> = {
@@ -77,6 +106,8 @@ interface DisplaySnapshot {
   readonly layoutKey: string
   readonly text: string
 }
+
+type StatusIconKind = 'stopwatch' | 'bomb' | 'pause'
 
 function poly(ctx: Canvas2DLike, color: string, coords: readonly number[]) {
   ctx.fillStyle = color
@@ -160,6 +191,127 @@ function blendColor(fgHex: string, bgHex: string, alpha: number): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
 }
 
+function estimateTextWidth(text: string, fontSize: number): number {
+  let units = 0
+  for (const ch of text) {
+    units += ch.charCodeAt(0) <= 0x7f ? 0.58 : 1
+  }
+  return units * fontSize
+}
+
+function drawStopwatchIcon(ctx: Canvas2DLike, cx: number, cy: number, size: number): void {
+  const r = size * 0.44
+  const innerR = r * 0.72
+  const cut = r * 0.42
+  const innerCut = innerR * 0.42
+  // 顶部秒表按柄
+  ctx.fillStyle = CYAN
+  ctx.fillRect(cx - r * 0.24, cy - r - size * 0.14, r * 0.48, size * 0.12)
+  // 机甲八边形表壳与表盘
+  plate(ctx, CYAN, cx - r, cy - r + size * 0.04, r * 2, r * 2, cut)
+  plate(ctx, '#0b1429', cx - innerR, cy - innerR + size * 0.04, innerR * 2, innerR * 2, innerCut)
+  // 表针（竖直分针 + 斜向脉冲指针）
+  const dialCy = cy + size * 0.04
+  ctx.fillStyle = CYAN
+  ctx.fillRect(cx - 2, dialCy - innerR * 0.65, 4, innerR * 0.72)
+  poly(ctx, WHITE, [
+    cx - 2,
+    dialCy - 2,
+    cx + innerR * 0.56,
+    dialCy - innerR * 0.36,
+    cx + innerR * 0.64,
+    dialCy - innerR * 0.18,
+    cx + 2,
+    dialCy + 2,
+  ])
+}
+
+function drawBombIcon(ctx: Canvas2DLike, cx: number, cy: number, size: number): void {
+  const r = size * 0.4
+  const bodyCy = cy + size * 0.08
+  const cut = r * 0.46
+  // 炸弹壳体
+  plate(ctx, PRIMARY_AMBER, cx - r, bodyCy - r, r * 2, r * 2, cut)
+  const innerR = r * 0.74
+  plate(ctx, '#241406', cx - innerR, bodyCy - innerR, innerR * 2, innerR * 2, innerR * 0.46)
+  // 壳体左上高光切角
+  poly(ctx, WHITE, [
+    cx - innerR * 0.55,
+    bodyCy - innerR * 0.15,
+    cx - innerR * 0.15,
+    bodyCy - innerR * 0.55,
+    cx + innerR * 0.05,
+    bodyCy - innerR * 0.38,
+    cx - innerR * 0.38,
+    bodyCy + innerR * 0.05,
+  ])
+  // 引线与火花菱形
+  const fuseX = cx + r * 0.32
+  const fuseY = bodyCy - r - size * 0.1
+  poly(ctx, PRIMARY_AMBER, [
+    cx + r * 0.05,
+    bodyCy - r,
+    cx + r * 0.35,
+    bodyCy - r,
+    fuseX + 4,
+    fuseY + 2,
+    fuseX - 6,
+    fuseY + 2,
+  ])
+  const sparkR = size * 0.16
+  poly(ctx, PRIMARY_RED, [
+    fuseX + sparkR * 0.4,
+    fuseY - sparkR,
+    fuseX + sparkR * 1.4,
+    fuseY,
+    fuseX + sparkR * 0.4,
+    fuseY + sparkR,
+    fuseX - sparkR * 0.6,
+    fuseY,
+  ])
+}
+
+function drawPauseBadgeIcon(ctx: Canvas2DLike, cx: number, cy: number, size: number): void {
+  const half = size * 0.46
+  const inner = half * 0.78
+  plate(ctx, CYAN, cx - half, cy - half, half * 2, half * 2, half * 0.38)
+  plate(ctx, '#0d223b', cx - inner, cy - inner, inner * 2, inner * 2, inner * 0.35)
+  const barW = Math.max(5, size * 0.14)
+  const barH = size * 0.44
+  const gap = Math.max(5, size * 0.14)
+  ctx.fillStyle = CYAN
+  ctx.fillRect(cx - gap / 2 - barW, cy - barH / 2, barW, barH)
+  ctx.fillRect(cx + gap / 2, cy - barH / 2, barW, barH)
+}
+
+function drawCenterStatusRow(
+  ctx: Canvas2DLike,
+  bayY: number,
+  bayH: number,
+  icon: StatusIconKind,
+  text: string,
+  color: string,
+): void {
+  const fontSize = Math.min(48, bayH * 0.28)
+  const iconSize = Math.min(54, Math.max(38, fontSize * 1.12))
+  const gap = Math.round(iconSize * 0.38)
+  const textWidth = estimateTextWidth(text, fontSize)
+  const totalWidth = iconSize + gap + textWidth
+  const startX = 375 - totalWidth / 2
+  const centerY = bayY + bayH * 0.5
+  const iconCx = startX + iconSize / 2
+  const textCx = startX + iconSize + gap + textWidth / 2
+
+  if (icon === 'stopwatch') {
+    drawStopwatchIcon(ctx, iconCx, centerY, iconSize)
+  } else if (icon === 'bomb') {
+    drawBombIcon(ctx, iconCx, centerY, iconSize)
+  } else {
+    drawPauseBadgeIcon(ctx, iconCx, centerY, iconSize)
+  }
+  drawLabel(ctx, text, textCx, centerY + 1, fontSize, color, false)
+}
+
 function renderDisplaySpec(
   ctx: Canvas2DLike,
   box: LayoutBox,
@@ -186,10 +338,12 @@ function renderDisplaySpec(
     return { snapshot, changed: true }
   }
 
+  const isDash = spec.kind === 'dash'
   const digits = spec.text
+  const effectiveAlpha = isDash ? DASH_LED_ALPHA : quantizedAlpha
   const baseDigitColor = spec.kind === 'exploded' ? LED_ALERT : LED
-  const digitColor = blendColor(baseDigitColor, bgColor, quantizedAlpha)
-  const unitColor = blendColor(WHITE, bgColor, quantizedAlpha)
+  const digitColor = blendColor(baseDigitColor, bgColor, effectiveAlpha)
+  const unitColor = blendColor(WHITE, bgColor, effectiveAlpha)
   const isNarrowOne = spec.kind === 'digits' && spec.narrowHundreds
   const extraFullDigits = !isNarrowOne && digits.length > 5 ? digits.length - 5 : 0
   const leftGap = !isNarrowOne && extraFullDigits === 0 && digits[0] === '1' ? 73 : 0
@@ -206,8 +360,10 @@ function renderDisplaySpec(
   const size = baseSize * scaleDown
   const wide = Math.max(size, 0.94 * scaleDown)
   const groupWidth = 454 + (isNarrowOne ? 36 : 0) + extraFullDigits * 106 - leftGap
+  const unitOffset = isDash ? 0 : 56
 
-  const canSlotDiff = prevSnapshot !== null && prevSnapshot.layoutKey === layoutKey && prevSnapshot.text.length === digits.length
+  const canSlotDiff =
+    prevSnapshot !== null && prevSnapshot.layoutKey === layoutKey && prevSnapshot.text.length === digits.length
 
   ctx.save()
   if (!canSlotDiff) {
@@ -216,7 +372,7 @@ function renderDisplaySpec(
   }
 
   ctx.save()
-  ctx.translate(375 - ((groupWidth + 56 + 2 * leftGap) * wide) / 2, sy + sh / 2 - 77 * size)
+  ctx.translate(375 - ((groupWidth + unitOffset + 2 * leftGap) * wide) / 2, sy + sh / 2 - 77 * size)
   ctx.scale(wide, size)
   ctx.transform(1, 0, -0.1, 1, 16, 0)
 
@@ -243,7 +399,7 @@ function renderDisplaySpec(
   }
   ctx.restore()
 
-  if (!canSlotDiff) {
+  if (!canSlotDiff && !isDash) {
     drawLabel(
       ctx,
       '秒',
@@ -312,7 +468,6 @@ function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): 
 function drawModeRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
   const { mode } = box
   const bomb = state.mode === 'bomb'
-  const locked = state.phase !== 'idle'
   const flashing = state.phase === 'exploded' && state.isExplosionFlashing
 
   ctx.save()
@@ -320,13 +475,12 @@ function drawModeRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): vo
   const u = mode.y + mode.height - 11
   const slope = (u - t) * 0.38
   plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
-  const unselectedBg = locked ? KEY_LOCKED : KEY
   const selectedBg = flashing ? PRIMARY_RED : CYAN
-  poly(ctx, bomb ? unselectedBg : selectedBg, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
-  poly(ctx, bomb ? selectedBg : unselectedBg, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
+  poly(ctx, bomb ? KEY : selectedBg, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
+  poly(ctx, bomb ? selectedBg : KEY, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
   const titleSize = Math.min(55, mode.height * 0.51)
-  drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? (locked ? MUTED_TEXT : WHITE) : INK)
-  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : locked ? MUTED_TEXT : WHITE)
+  drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? WHITE : INK)
+  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : WHITE)
   ctx.restore()
 }
 
@@ -386,35 +540,69 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
       drawLabel(ctx, '💥 BOOM!', 375, line1Y, Math.min(50, bayH * 0.3), LED_ALERT, false)
       drawLabel(ctx, '当前玩家出局', 375, line2Y, Math.min(42, bayH * 0.24), WHITE, false)
     } else if (state.phase === 'paused') {
-      const line1Y = bayY + bayH * 0.36
-      const line2Y = bayY + bayH * 0.72
-      drawLabel(ctx, '已暂停交接', 375, line1Y, Math.min(44, bayH * 0.26), CYAN, false)
-      drawLabel(ctx, '请交给下一位点击「继续」', 375, line2Y, Math.min(34, bayH * 0.2), MUTED_TEXT, false)
+      drawCenterStatusRow(ctx, bayY, bayH, 'pause', '已暂停', CYAN)
+    } else if (bomb) {
+      drawCenterStatusRow(ctx, bayY, bayH, 'bomb', '计时中', PRIMARY_AMBER)
     } else {
-      const line1Y = bayY + bayH * 0.36
-      const line2Y = bayY + bayH * 0.72
-      const headline = bomb ? '时间炸弹运行中' : `目标 ${state.targetSeconds} 秒`
-      const hint = bomb ? '随时点「暂停」交接给下一位' : '凭感觉点击「停止」'
-      drawLabel(ctx, headline, 375, line1Y, Math.min(42, bayH * 0.25), CYAN, false)
-      drawLabel(ctx, hint, 375, line2Y, Math.min(34, bayH * 0.2), MUTED_TEXT, false)
+      drawCenterStatusRow(ctx, bayY, bayH, 'stopwatch', `目标 ${state.targetSeconds} 秒`, CYAN)
     }
   }
   ctx.restore()
 }
 
-function drawPrimaryRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
+function drawPrimaryRegion(
+  ctx: Canvas2DLike,
+  box: LayoutBox,
+  state: GameState,
+  pressed = false,
+  clearBackground = false,
+): void {
   const { start } = box
   const py = start.y
   const ph = start.height
+  const label = getPrimaryLabel(state)
+  const theme = PRIMARY_BUTTON_COLORS[label]
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+  const offset = pressed ? PRIMARY_PRESS_OFFSET : 0
+  const capColor = pressed ? blendColor(WHITE, theme.background, theme.pressedOverlayAlpha) : theme.background
+
   ctx.save()
-  plate(ctx, INK, 58, py, 634, ph, 43)
-  plate(ctx, PRIMARY_RED, 68, py + 8, 614, ph - 30, 36)
-  poly(ctx, WHITE, [92, py + 62, 120, py + 20, 171, py + 18])
+  if (clearBackground) {
+    plate(ctx, flashing ? '#fff0f2' : WHITE, 54, py - 2, 642, ph + 4, 8)
+  }
+  plate(ctx, INK, 58, py + offset, 634, ph - offset, 43)
+  plate(ctx, capColor, 68, py + 8 + offset, 614, ph - 30, 36)
+  poly(ctx, WHITE, [92, py + 62 + offset, 120, py + 20 + offset, 171, py + 18 + offset])
   ctx.save()
-  ctx.translate(375, py + ph / 2 - 9)
+  ctx.translate(375, py + ph / 2 - 9 + offset)
   ctx.scale(1.18, 1)
-  drawLabel(ctx, getPrimaryLabel(state), 0, 0, Math.min(104, (ph - 30) * 0.74), WHITE)
+  drawLabel(ctx, label, 0, 0, Math.min(104, (ph - 30) * 0.74), theme.textColor)
   ctx.restore()
+  ctx.restore()
+}
+
+function drawSwitchModalOverlay(ctx: Canvas2DLike, box: LayoutBox, targetMode: GameMode): void {
+  const m = getSwitchModalLayout(box)
+  const targetName = targetMode === 'challenge' ? '计时挑战' : '时间炸弹'
+
+  ctx.save()
+  ctx.fillStyle = 'rgba(4, 9, 28, 0.72)'
+  ctx.fillRect(0, 0, 750, box.h)
+
+  plate(ctx, CYAN, m.cardX - 3, m.cardY - 3, m.cardW + 6, m.cardH + 6, 30)
+  plate(ctx, INK, m.cardX, m.cardY, m.cardW, m.cardH, 28)
+  plate(ctx, '#0d1730', m.cardX + 8, m.cardY + 8, m.cardW - 16, m.cardH - 16, 22)
+
+  drawLabel(ctx, `切换到${targetName}？`, 375, m.titleY, 44, WHITE, false)
+  drawLabel(ctx, '当前对局进度将被重置', 375, m.bodyY, 30, MUTED_TEXT, false)
+
+  plate(ctx, INK, m.cancelX, m.btnY, m.btnW, m.btnH, 20)
+  plate(ctx, KEY, m.cancelX + 5, m.btnY + 5, m.btnW - 10, m.btnH - 14, 16)
+  drawLabel(ctx, '继续当前', m.cancelX + m.btnW / 2, m.btnY + m.btnH / 2 - 2, 34, WHITE, false)
+
+  plate(ctx, INK, m.confirmX, m.btnY, m.btnW, m.btnH, 20)
+  plate(ctx, PRIMARY_RED, m.confirmX + 5, m.btnY + 5, m.btnW - 10, m.btnH - 14, 16)
+  drawLabel(ctx, '确认切换', m.confirmX + m.btnW / 2, m.btnY + m.btnH / 2 - 2, 34, WHITE, false)
   ctx.restore()
 }
 
@@ -423,14 +611,16 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
   drawStaticShell(ctx, box, flashing)
   drawModeRegion(ctx, box, state)
   drawCenterRegion(ctx, box, state, false)
-  drawPrimaryRegion(ctx, box, state)
+  drawPrimaryRegion(ctx, box, state, false, false)
   drawDisplayWindow(ctx, box, state)
+  if (state.pendingSwitchMode !== null) {
+    drawSwitchModalOverlay(ctx, box, state.pendingSwitchMode)
+  }
 }
 
 function modeRegionKey(state: GameState): string {
-  const locked = state.phase !== 'idle' ? 1 : 0
   const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
-  return `${state.mode}|${locked}|${flashing}`
+  return `${state.mode}|${flashing}`
 }
 
 function centerRegionKey(state: GameState): string {
@@ -443,7 +633,8 @@ function centerRegionKey(state: GameState): string {
 }
 
 function primaryRegionKey(state: GameState): string {
-  return getPrimaryLabel(state)
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
+  return `${getPrimaryLabel(state)}|${flashing}`
 }
 
 export interface PanelRenderer {
@@ -451,6 +642,7 @@ export interface PanelRenderer {
   getHitZones(state: GameState): HitZone[]
   render(state: GameState): RenderKind
   updateLiveReadout(displayMs: number, alpha?: number): RenderKind
+  setPrimaryPressed(pressed: boolean): RenderKind
 }
 
 export function createPanelRenderer({ node, width, height }: PanelCanvas): PanelRenderer {
@@ -466,14 +658,27 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   let lastModeKey: string | null = null
   let lastCenterKey: string | null = null
   let lastPrimaryKey: string | null = null
+  let lastModalMode: GameMode | null = null
   let lastDisplay: DisplaySnapshot | null = null
+  let primaryPressed = false
 
   return {
     box,
     getHitZones(state: GameState) {
-      return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface)
+      return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface, state.pendingSwitchMode)
+    },
+    setPrimaryPressed(pressed: boolean): RenderKind {
+      if (!lastState || primaryPressed === pressed || lastState.pendingSwitchMode !== null) {
+        return 'none'
+      }
+      primaryPressed = pressed
+      drawPrimaryRegion(ctx, box, lastState, primaryPressed, true)
+      return 'partial'
     },
     updateLiveReadout(displayMs: number, alpha = 1): RenderKind {
+      if (lastState && lastState.pendingSwitchMode !== null) {
+        return 'none'
+      }
       const text = formatCents(Math.floor(Math.max(0, displayMs) / 10))
       const spec: DisplaySpec = {
         kind: 'digits',
@@ -488,21 +693,45 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
       if (lastState === state) return 'none'
 
       const flashing = state.phase === 'exploded' && state.isExplosionFlashing
-      const needFullShell = lastState === null || lastShellFlashing !== flashing
+      const modalChanged = lastState !== null && lastModalMode !== state.pendingSwitchMode
+
+      // 确认弹窗保持打开且外壳未发生闪红切换时，跳过底层重绘，避免覆盖弹窗
+      if (lastState !== null && state.pendingSwitchMode !== null && !modalChanged && lastShellFlashing === flashing) {
+        lastState = state
+        return 'none'
+      }
+
+      const needFullShell =
+        lastState === null ||
+        lastShellFlashing !== flashing ||
+        (modalChanged && state.pendingSwitchMode === null)
 
       if (needFullShell) {
+        primaryPressed = false
         drawStaticShell(ctx, box, flashing)
         drawModeRegion(ctx, box, state)
         drawCenterRegion(ctx, box, state, false)
-        drawPrimaryRegion(ctx, box, state)
+        drawPrimaryRegion(ctx, box, state, false, false)
         const { snapshot } = renderDisplaySpec(ctx, box, getDisplaySpec(state), flashing, null, 1)
+        if (state.pendingSwitchMode !== null) {
+          drawSwitchModalOverlay(ctx, box, state.pendingSwitchMode)
+        }
         lastState = state
         lastShellFlashing = flashing
         lastModeKey = modeRegionKey(state)
         lastCenterKey = centerRegionKey(state)
         lastPrimaryKey = primaryRegionKey(state)
+        lastModalMode = state.pendingSwitchMode
         lastDisplay = snapshot
         return 'full'
+      }
+
+      if (modalChanged && state.pendingSwitchMode !== null) {
+        primaryPressed = false
+        drawSwitchModalOverlay(ctx, box, state.pendingSwitchMode)
+        lastModalMode = state.pendingSwitchMode
+        lastState = state
+        return 'partial'
       }
 
       const nextModeKey = modeRegionKey(state)
@@ -523,7 +752,8 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
       }
 
       if (nextPrimaryKey !== lastPrimaryKey) {
-        drawPrimaryRegion(ctx, box, state)
+        primaryPressed = false
+        drawPrimaryRegion(ctx, box, state, false, true)
         lastPrimaryKey = nextPrimaryKey
         nonDisplayDirty = true
       }
