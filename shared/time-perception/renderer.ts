@@ -60,7 +60,6 @@ export interface Canvas2DLike {
 }
 
 export interface PanelCanvas {
-  readonly rightInset?: number
   readonly node: {
     width: number
     height: number
@@ -257,8 +256,8 @@ function drawCenterStatusRow(
 function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): void {
   const { h, mode, screen, start } = box
   ctx.save()
-  // 仅清理透明底板，避免在右侧避让区铺出多余的深蓝矩形块
-  ctx.clearRect(0, 0, 750 / box.panelScaleX, h)
+  // 仅清理透明底板，外部 Safe Area 由外层容器 paddingRight 承担
+  ctx.clearRect(0, 0, 750, h)
 
   const a = screen.y + 21
   const b = screen.y + screen.height
@@ -458,14 +457,13 @@ export interface PanelRenderer {
  * 实时 LED 数字读数与切模式确认弹窗分别由独立叶子组件（DSEG7 字体层 / DOM 遮罩层）承载，
  * 读数高频刷新及弹窗开关均实现 0 Canvas 重绘。
  */
-export function createPanelRenderer({ node, width, height, rightInset }: PanelCanvas): PanelRenderer {
-  const box = computeLayout(width, height, rightInset)
-  if (!box.panelScaleX) throw new Error('No available panel width')
+export function createPanelRenderer({ node, width, height }: PanelCanvas): PanelRenderer {
+  const box = computeLayout(width, height)
   node.width = Math.round(width * 3)
   node.height = Math.round(height * 3)
   const ctx = node.getContext('2d')
   if (!ctx) throw new Error('Canvas 2D unavailable')
-  ctx.scale((node.width * box.panelScaleX) / 750, node.height / box.h)
+  ctx.scale(node.width / 750, node.height / box.h)
 
   let lastState: GameState | null = null
   let lastShellFlashing: boolean | null = null

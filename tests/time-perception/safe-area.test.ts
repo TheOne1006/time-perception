@@ -28,11 +28,12 @@ it('缺少实测位置时按收敛兜底值预留，避免把整屏偏移硬扣�
   assert.equal(cardRightInset({ ...area, source: 'fallback' }, { ...slot, left: 0, top: 0 }), 40)
 })
 
-it('两档卡槽扣除右侧避让后保持严格等比缩放，所有按钮与弹窗热区均在安全区域内', () => {
+it('外层容器扣除右侧避让后，内部面板按净宽自然等比排布且热区全部落在有效区域内', () => {
   for (const [width, height] of [[341, 274], [368, 416]]) {
     const inset = cardRightInset(null, { width, height })
-    const card = computeLayout(width, height, inset)
-    const scaleX = (width * card.panelScaleX) / 750
+    const contentWidth = width - inset
+    const card = computeLayout(contentWidth, height)
+    const scaleX = contentWidth / 750
     const scaleY = height / card.h
     assert.ok(Math.abs(scaleX - scaleY) < 1e-9, 'X/Y 缩放比必须严格相等，禁止单轴拉伸')
 
@@ -40,9 +41,9 @@ it('两档卡槽扣除右侧避让后保持严格等比缩放，所有按钮与�
       for (const modal of [null, 'bomb'] as const) {
         const zones = getHitZones(card, phase, '停止', 'card', modal)
         for (const { id, style } of zones) {
-          const end = width * (parseFloat(style.left) + parseFloat(style.width)) / 100
-          assert.ok(end <= width - inset + 0.01, id)
-          assert.ok(width * parseFloat(style.width) / 100 >= 44, id)
+          const end = contentWidth * (parseFloat(style.left) + parseFloat(style.width)) / 100
+          assert.ok(end <= contentWidth + 0.01, id)
+          assert.ok(contentWidth * parseFloat(style.width) / 100 >= 44, id)
         }
       }
     }

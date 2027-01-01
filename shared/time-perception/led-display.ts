@@ -99,7 +99,7 @@ export function getScreenWindowLayout(
   const plateTop = box.screen.y + 16
   const plateHeight = Math.max(1, box.screen.height - 32)
 
-  const scaleX = (containerWidth * box.panelScaleX) / 750
+  const scaleX = containerWidth / 750
   const scaleY = containerHeight / box.h
 
   const innerPxWidth = plateWidth * 0.9 * scaleX
@@ -118,8 +118,8 @@ export function getScreenWindowLayout(
 
   return {
     style: {
-      left: `${(plateLeft * box.panelScaleX) / 7.5}%`,
-      width: `${(plateWidth * box.panelScaleX) / 7.5}%`,
+      left: `${plateLeft / 7.5}%`,
+      width: `${plateWidth / 7.5}%`,
       top: `${(100 * plateTop) / box.h}%`,
       height: `${(100 * plateHeight) / box.h}%`,
     },

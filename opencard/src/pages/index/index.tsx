@@ -20,7 +20,6 @@ interface MeasuredPanel {
   readonly canvas: PanelCanvas
   readonly renderer: PanelRenderer
   readonly area: CardSafeArea | null
-  readonly entryWidth: string
 }
 
 export default function IndexPage() {
@@ -36,6 +35,7 @@ export default function IndexPage() {
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [area, setArea] = useState<CardSafeArea | null>(null)
+  const [rightInset, setRightInset] = useState<number | null>(null)
   const [panel, setPanel] = useState<MeasuredPanel>()
   const renderer = panel?.renderer
   const [failed, setFailed] = useState(false)
@@ -54,6 +54,7 @@ export default function IndexPage() {
     setVisible(false)
     panelRef.current = undefined
     setPanel(undefined)
+    setRightInset(null)
     resetToInitial()
   })
 
@@ -65,7 +66,7 @@ export default function IndexPage() {
     let observer: ReturnType<openCardTaro['createIntersectionObserver']> | undefined
     setFailed(false)
 
-    // 预加载时卡槽可能为 0×0，等进入视口再按真实尺寸初始化画布。
+    // 预加载时卡槽可能为 0×0，先测外层卡槽计算右侧安全区 padding，稳定后再按画布真实尺寸初始化。
     function measure(attempt = 0) {
       if (!taro || stopped) return
       pending = false
@@ -76,13 +77,14 @@ export default function IndexPage() {
       }, 250)
       timer = timeout
       const query = taro.createSelectorQuery()
-      query.select('#mecha').fields({ node: true, size: true, rect: true })
-      query.select('#landing-entry').fields({ size: true, rect: true })
+      query.select('#card-slot').fields({ size: true, rect: true })
+      query.select('#mecha').fields({ node: true, size: true })
       query.exec(result => {
-        const info = result?.[0] as (PanelCanvas & { left?: number; top?: number }) | undefined
+        const slot = result?.[0] as { left?: number; top?: number; width: number; height: number } | undefined
+        const info = result?.[1] as PanelCanvas | undefined
         if (stopped || timer !== timeout || !info?.node) return
         clearTimeout(timer)
-        if (!info.width || !info.height) {
+        if (!slot?.width || !slot?.height || !info.width || !info.height) {
           pending = true
           timer = setTimeout(measure, 1000)
           if (!observer) {
@@ -99,19 +101,20 @@ export default function IndexPage() {
           return
         }
         observer?.disconnect()
+        const nextInset = cardRightInset(area, slot)
+        if (nextInset !== rightInset) {
+          setRightInset(nextInset)
+          return
+        }
         try {
-          const entry = result?.[1] as { left?: number; top?: number; width: number; height: number } | undefined
-          const rightInset = cardRightInset(area, info)
-          const canvas = { node: info.node, width: info.width, height: info.height, rightInset }
+          const canvas = { node: info.node, width: info.width, height: info.height }
           const last = panelRef.current
           const reuse = last && last.canvas.node === canvas.node && last.canvas.width === canvas.width &&
-            last.canvas.height === canvas.height && last.canvas.rightInset === rightInset
-          const entryInset = entry?.width && entry.height ? cardRightInset(area, entry) : rightInset
+            last.canvas.height === canvas.height
           const next = {
             canvas,
             renderer: reuse ? last.renderer : createPanelRenderer(canvas),
             area,
-            entryWidth: `${100 * Math.max(0, 1 - entryInset / (entry?.width || info.width))}%`,
           }
           panelRef.current = next
           setPanel(next)
@@ -128,7 +131,7 @@ export default function IndexPage() {
       clearTimeout(timer)
       observer?.disconnect()
     }
-  }, [taro, ready, visible, area])
+  }, [taro, ready, visible, area, rightInset])
 
   useEffect(() => {
     renderer?.render(state)
@@ -147,7 +150,11 @@ export default function IndexPage() {
   const hitZones = interactive ? renderer?.getHitZones(state) ?? [] : []
 
   return (
-    <View className="widget-root">
+    <View
+      id="card-slot"
+      className="widget-root"
+      style={rightInset ? { paddingRight: `${rightInset}px` } : undefined}
+    >
       <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {panel ? (
@@ -171,10 +178,9 @@ export default function IndexPage() {
           <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
         ))}
       </View>
-      <View id="landing-entry" className="entry-row">
+      <View className="entry-row">
         <View
           className="landing-entry"
-          style={{ width: panel?.entryWidth ?? '75%' }}
           ariaLabel="进入完整表盘"
           onClick={interactive ? handleOpenLanding : undefined}
         >

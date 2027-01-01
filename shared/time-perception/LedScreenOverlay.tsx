@@ -135,23 +135,20 @@ export interface SwitchModeModalProps {
 export function SwitchModeModal({ box, width, targetMode }: SwitchModeModalProps) {
   const m = getSwitchModalLayout(box)
   const targetName = targetMode === 'challenge' ? '计时挑战' : '时间炸弹'
-  const scaleX = (width * box.panelScaleX) / 750
+  const scaleX = width / 750
   const titleSize = Math.max(14, Math.round(44 * scaleX))
   const bodySize = Math.max(11, Math.round(30 * scaleX))
   const btnSize = Math.max(12, Math.round(34 * scaleX))
 
   const pctRect = (x: number, y: number, w: number, h: number) => ({
-    left: `${(x * box.panelScaleX) / 7.5}%`,
-    width: `${(w * box.panelScaleX) / 7.5}%`,
+    left: `${x / 7.5}%`,
+    width: `${w / 7.5}%`,
     top: `${(100 * y) / box.h}%`,
     height: `${(100 * h) / box.h}%`,
   })
 
   return (
-    <View
-      className="switch-modal-backdrop"
-      style={{ width: `${100 * box.panelScaleX}%`, borderRadius: '16px' }}
-    >
+    <View className="switch-modal-backdrop">
       <View className="switch-modal-card" style={pctRect(m.cardX, m.cardY, m.cardW, m.cardH)}>
         <View
           className="switch-modal-title-wrap"
