@@ -31,23 +31,27 @@ export function useGameController(surface: Surface) {
   const [state, setState] = useState<GameState>(() => createInitialState(surface))
   const dragOrigin = useRef<{ x: number; y: number; baseSeconds: number; lockedAxis: 'none' | 'x' | 'y' } | null>(null)
 
-  const handleAction = useCallback((action: HitAction) => {
-    const now = Date.now()
-    setState(current => {
-      switch (action.type) {
-        case 'mode':
-          return selectMode(current, action.mode)
-        case 'adjust':
-          return adjustTargetSeconds(current, action.delta)
-        case 'preset':
-          return setTargetSeconds(current, action.seconds)
-        case 'primary':
-          return pressPrimary(current, now)
-        case 'dial':
-          return current
-      }
-    })
-  }, [])
+  const handleAction = useCallback(
+    (action: HitAction) => {
+      const now = Date.now()
+      const renderedPhase = state.phase
+      setState(current => {
+        switch (action.type) {
+          case 'mode':
+            return selectMode(current, action.mode)
+          case 'adjust':
+            return adjustTargetSeconds(current, action.delta)
+          case 'preset':
+            return setTargetSeconds(current, action.seconds)
+          case 'primary':
+            return pressPrimary(current, now, action.expectedPhase ?? renderedPhase)
+          case 'dial':
+            return current
+        }
+      })
+    },
+    [state.phase],
+  )
 
   const handleDialTouchStart = useCallback(
     (point?: TouchPointLike) => {

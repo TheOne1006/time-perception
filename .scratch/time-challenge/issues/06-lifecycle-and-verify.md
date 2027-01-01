@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-- [ ] 卡面主键不再跳转落地页，原位执行完整对局；落地页不再读取或同步卡面 URL 参数
-- [ ] 卡面与落地页在 `useDidHide` / 划走 / 切后台重进时清理定时器并重置为初始态（计时挑战 + 10 秒）
-- [ ] 清理冗余的原型组件与未使用文件，构建产物中不包含文档 PNG 资源
-- [ ] 双端 `tsc --noEmit`、全量 `node --import tsx --test`、卡面与落地页构建及路由校验全部通过
+- [x] 卡面主键原位执行完整对局；卡面底部提供唯一轻量落地页入口（不传递局内状态），落地页不再读取或同步卡面 URL 参数
+- [x] 卡面与落地页在 `useDidHide` / 划走 / 切后台重进时清理定时器并重置为初始态（计时挑战 + 10 秒）
+- [x] 已清理冗余原型文件 `opencard/src/pages/index/prototype-mecha.ts` 与离线预览脚本 `scripts/preview-mecha.mjs`，构建产物中不包含文档 PNG 资源
+- [ ] 双端 `tsc --noEmit`、全量 `node --import tsx --test`、卡面与落地页构建及真机验收（含读屏标签与落地页入口跳转实测）待在本地 Node/真机环境复核

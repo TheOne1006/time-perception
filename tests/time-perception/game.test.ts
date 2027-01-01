@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  BOMB_EXPLOSION_FLASH_MS,
   PRESET_SECONDS,
   SURFACE_CONFIG,
   adjustTargetSeconds,
@@ -184,15 +185,27 @@ describe('Ticket 05: 时间炸弹多人轮流暂停交接与归零爆炸', () =>
     // 再过 6.499 秒尚未爆炸
     assert.equal(tick(run2, 30999), run2)
 
-    // 到达 6.500 秒归零瞬间爆炸
+    // 到达 6.500 秒归零瞬间爆炸并触发短促闪红
     const exploded = tick(run2, 31000)
     assert.equal(exploded.phase, 'exploded')
+    assert.equal(exploded.isExplosionFlashing, true)
     assert.equal(getPrimaryLabel(exploded), '重置')
     assert.deepEqual(getDisplaySpec(exploded), { kind: 'exploded', text: '00.00' })
 
-    // 原位重置回到待开局态
-    const reset = pressPrimary(exploded, 32000)
+    // 归零后到达的旧「暂停」点击（expectedPhase='running'）不会跳过出局态
+    assert.equal(pressPrimary(exploded, 31000, 'running'), exploded)
+
+    // 闪红窗口内保持红闪，到期后自动恢复常规外壳但保留出局态
+    assert.equal(tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS - 1), exploded)
+    const settled = tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS)
+    assert.equal(settled.phase, 'exploded')
+    assert.equal(settled.isExplosionFlashing, false)
+    assert.equal(tick(settled, 35000), settled)
+
+    // 看到「重置」后点击主键（expectedPhase='exploded'）正常回到待开局态
+    const reset = pressPrimary(settled, 32000, 'exploded')
     assert.equal(reset.phase, 'idle')
+    assert.equal(reset.isExplosionFlashing, false)
     assert.equal(reset.mode, 'bomb')
     assert.equal(reset.targetSeconds, 10)
   })

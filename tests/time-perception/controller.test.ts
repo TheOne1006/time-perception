@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { act, createElement } from 'react'
-import type { Surface } from '../../shared/time-perception'
+import { BOMB_EXPLOSION_FLASH_MS, type Surface } from '../../shared/time-perception'
 import { useGameController } from '../../shared/time-perception/use-game-controller'
 
 // Node 没有 Taro 编译器注入的 DOM 功能开关。用项目自带的渲染器挂载真实控制器。
@@ -102,3 +102,34 @@ it('横滑调秒后转为斜滑，保留最后调到的目标时长', t => {
   act(() => game().handleDialTouchMove({ clientX: 124, clientY: 124 }))
   assert.equal(game().state.targetSeconds, 12)
 })
+
+for (const surface of ['card', 'landing'] as const) {
+  for (const timerFirst of [true, false]) {
+    it(`${surface} 时间炸弹归零与暂停同批触发（${timerFirst ? '到点先执行' : '暂停先执行'}）不会跳过出局态，闪红后可正常重置`, t => {
+      t.mock.timers.enable()
+      let nowMs = 1000
+      t.mock.method(Date, 'now', () => nowMs)
+      const game = mountController(t, surface)
+      act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+      act(() => game().handleAction({ type: 'primary' }))
+      assert.equal(game().state.phase, 'running')
+
+      nowMs = 11000
+      act(() => {
+        if (timerFirst) t.mock.timers.tick(10000)
+        game().handleAction({ type: 'primary' })
+        if (!timerFirst) t.mock.timers.tick(10000)
+      })
+      assert.equal(game().state.phase, 'exploded')
+      assert.equal(game().state.isExplosionFlashing, true)
+
+      nowMs = 11000 + BOMB_EXPLOSION_FLASH_MS
+      act(() => t.mock.timers.tick(BOMB_EXPLOSION_FLASH_MS))
+      assert.equal(game().state.phase, 'exploded')
+      assert.equal(game().state.isExplosionFlashing, false)
+
+      act(() => game().handleAction({ type: 'primary' }))
+      assert.equal(game().state.phase, 'idle')
+    })
+  }
+}

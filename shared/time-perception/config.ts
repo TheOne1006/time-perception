@@ -14,6 +14,7 @@ export const PRESET_SECONDS = [5, 10, 20, 60, 90] as const
 
 export const CHALLENGE_VISIBLE_THRESHOLD_SECONDS = 6
 export const CHALLENGE_VISIBLE_WINDOW_MS = 3000
+export const BOMB_EXPLOSION_FLASH_MS = 450
 
 export const SURFACE_CONFIG: Record<Surface, SurfaceConfig> = {
   card: { minSeconds: 1, maxSeconds: 90, defaultSeconds: 10 },

@@ -108,7 +108,8 @@ export function drawDisplayWindow(ctx: Canvas2DLike, box: LayoutBox, state: Game
   const { y: sy, height: sh } = box.screen
   ctx.save()
   // 仅清空并重绘黑色数字窗内部，确保 99 ↔ 100 往返零残影。
-  plate(ctx, state.phase === 'exploded' ? '#2c0205' : '#000000', 63, sy + 16, 624, sh - 32, 33)
+  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
+  plate(ctx, flashing ? '#2c0205' : '#000000', 63, sy + 16, 624, sh - 32, 33)
 
   const spec = getDisplaySpec(state)
   if (spec.kind === 'hidden') {
@@ -174,9 +175,10 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
   const bomb = state.mode === 'bomb'
   const locked = state.phase !== 'idle'
   const exploded = state.phase === 'exploded'
+  const flashing = exploded && state.isExplosionFlashing
 
   ctx.save()
-  ctx.fillStyle = exploded ? '#26030a' : '#030e25'
+  ctx.fillStyle = flashing ? '#26030a' : '#030e25'
   ctx.fillRect(0, 0, 750, h)
 
   // 外壳的侧边缺口跟随显示窗和按键移动
@@ -252,8 +254,8 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
       55,
     )
   }
-  shell(exploded ? '#b8323e' : '#8da9cf', 0)
-  shell(exploded ? '#fff0f2' : WHITE, 17)
+  shell(flashing ? '#b8323e' : '#8da9cf', 0)
+  shell(flashing ? '#fff0f2' : WHITE, 17)
 
   const stripe = mode.y - 10
   for (const x of [588, 627]) {
@@ -268,24 +270,24 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
   const slope = (u - t) * 0.38
   plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
   const unselectedBg = locked ? KEY_LOCKED : KEY
-  const selectedBg = exploded ? PRIMARY_RED : CYAN
+  const selectedBg = flashing ? PRIMARY_RED : CYAN
   poly(ctx, bomb ? unselectedBg : selectedBg, 51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27)
   poly(ctx, bomb ? selectedBg : unselectedBg, 381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u)
   const titleSize = Math.min(55, mode.height * 0.51)
   drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? (locked ? MUTED_TEXT : WHITE) : INK)
-  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (exploded ? WHITE : INK) : locked ? MUTED_TEXT : WHITE)
+  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : locked ? MUTED_TEXT : WHITE)
 
-  // 黑玻璃边框与两侧青灯（爆炸态变红）
+  // 黑玻璃边框与两侧青灯（短促爆炸闪红期间变红）
   const sy = screen.y
   const sh = screen.height
   plate(ctx, INK, 47, sy, 656, sh, 40)
-  plate(ctx, exploded ? '#7a111a' : '#243e71', 52, sy + 5, 646, sh - 10, 37)
+  plate(ctx, flashing ? '#7a111a' : '#243e71', 52, sy + 5, 646, sh - 10, 37)
   for (const edge of [0, 750]) {
     ctx.save()
     ctx.translate(edge, sy + sh * 0.52)
     ctx.scale(edge ? -1 : 1, Math.min(1, sh / 230))
     poly(ctx, INK, 14, -77, 37, -53, 37, 53, 14, 77)
-    poly(ctx, exploded ? PRIMARY_RED : CYAN, 19, -64, 32, -50, 32, 50, 19, 64)
+    poly(ctx, flashing ? PRIMARY_RED : CYAN, 19, -64, 32, -50, 32, 50, 19, 64)
     ctx.restore()
   }
 
@@ -301,12 +303,13 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
       if (x === 608) ctx.fillRect(x + 53, mid - 28, 10, 46)
     }
     plate(ctx, '#000000', 150, dy + 15, 450, dh - 30, 10)
-    // 刻度随当前秒数轻微偏移，提供滑动手感但不泄露任何计时进度
-    const offset = ((state.targetSeconds % 4) - 2) * 6
+    // 每格 1 秒，以当前目标秒数为中心连续平移，5 秒整点为长刻度
     for (let i = -8; i <= 8; i++) {
-      const length = dh * (i % 4 === 0 ? 0.34 : 0.17)
+      const tickSecond = state.targetSeconds + i
+      const isMajor = ((tickSecond % 5) + 5) % 5 === 0
+      const length = dh * (isMajor ? 0.34 : 0.17)
       ctx.fillStyle = CYAN
-      ctx.fillRect(372 + i * 25.5 - offset, mid + dh * 0.2 - length, 6, length)
+      ctx.fillRect(372 + i * 25.5, mid + dh * 0.2 - length, 6, length)
     }
     poly(ctx, INK, 351, dy + 3, 399, dy + 3, 375, dy + 42)
     poly(ctx, CYAN, 358, dy + 7, 392, dy + 7, 375, dy + 34)
@@ -321,7 +324,7 @@ export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameStat
     const bayY = dial.y
     const bayH = preset.y + preset.height - dial.y
     plate(ctx, INK, 41, bayY, 668, bayH, 26)
-    plate(ctx, exploded ? '#3d0810' : '#0b1429', 49, bayY + 8, 652, bayH - 16, 20)
+    plate(ctx, flashing ? '#3d0810' : '#0b1429', 49, bayY + 8, 652, bayH - 16, 20)
 
     if (state.phase === 'result' && state.result) {
       const line1Y = bayY + bayH * 0.35

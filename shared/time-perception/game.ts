@@ -1,4 +1,5 @@
 import {
+  BOMB_EXPLOSION_FLASH_MS,
   CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
   CHALLENGE_VISIBLE_WINDOW_MS,
   RATING_RULES,
@@ -27,6 +28,8 @@ export interface GameState {
   readonly phase: GamePhase
   readonly targetSeconds: number
   readonly startedAtMs: number | null
+  readonly explodedAtMs: number | null
+  readonly isExplosionFlashing: boolean
   readonly accumulatedMs: number
   readonly displayMs: number
   readonly isReadoutHidden: boolean
@@ -40,6 +43,28 @@ export type DisplaySpec =
 
 export type PrimaryButtonLabel = '开始' | '停止' | '暂停' | '继续' | '重置'
 
+function createExplodedState(state: GameState, totalTargetMs: number, nowMs: number): GameState {
+  return {
+    ...state,
+    phase: 'exploded',
+    startedAtMs: null,
+    explodedAtMs: nowMs,
+    isExplosionFlashing: true,
+    accumulatedMs: totalTargetMs,
+    displayMs: 0,
+    isReadoutHidden: false,
+    result: null,
+  }
+}
+
+function makeDigitsDisplaySpec(text: string): DisplaySpec {
+  return {
+    kind: 'digits',
+    text,
+    narrowHundreds: text.length === 6 && text[0] === '1',
+  }
+}
+
 export function createInitialState(surface: Surface): GameState {
   const cfg = SURFACE_CONFIG[surface]
   return {
@@ -50,6 +75,8 @@ export function createInitialState(surface: Surface): GameState {
     phase: 'idle',
     targetSeconds: cfg.defaultSeconds,
     startedAtMs: null,
+    explodedAtMs: null,
+    isExplosionFlashing: false,
     accumulatedMs: 0,
     displayMs: 0,
     isReadoutHidden: false,
@@ -112,6 +139,8 @@ export function resetRound(state: GameState): GameState {
     ...state,
     phase: 'idle',
     startedAtMs: null,
+    explodedAtMs: null,
+    isExplosionFlashing: false,
     accumulatedMs: 0,
     displayMs: 0,
     isReadoutHidden: false,
@@ -119,7 +148,9 @@ export function resetRound(state: GameState): GameState {
   }
 }
 
-export function pressPrimary(state: GameState, nowMs: number): GameState {
+export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: GamePhase): GameState {
+  if (expectedPhase !== undefined && state.phase !== expectedPhase) return state
+
   if (state.phase === 'idle') {
     if (state.mode === 'challenge') {
       const hidden = state.targetSeconds <= CHALLENGE_VISIBLE_THRESHOLD_SECONDS
@@ -127,6 +158,8 @@ export function pressPrimary(state: GameState, nowMs: number): GameState {
         ...state,
         phase: 'running',
         startedAtMs: nowMs,
+        explodedAtMs: null,
+        isExplosionFlashing: false,
         accumulatedMs: 0,
         displayMs: 0,
         isReadoutHidden: hidden,
@@ -137,6 +170,8 @@ export function pressPrimary(state: GameState, nowMs: number): GameState {
       ...state,
       phase: 'running',
       startedAtMs: nowMs,
+      explodedAtMs: null,
+      isExplosionFlashing: false,
       accumulatedMs: 0,
       displayMs: 0,
       isReadoutHidden: true,
@@ -152,6 +187,8 @@ export function pressPrimary(state: GameState, nowMs: number): GameState {
         ...state,
         phase: 'result',
         startedAtMs: null,
+        explodedAtMs: null,
+        isExplosionFlashing: false,
         accumulatedMs: segMs,
         displayMs: result.actualCents * 10,
         isReadoutHidden: false,
@@ -162,21 +199,15 @@ export function pressPrimary(state: GameState, nowMs: number): GameState {
     const totalElapsedMs = state.accumulatedMs + segMs
     const totalTargetMs = state.targetSeconds * 1000
     if (totalElapsedMs >= totalTargetMs) {
-      return {
-        ...state,
-        phase: 'exploded',
-        startedAtMs: null,
-        accumulatedMs: totalTargetMs,
-        displayMs: 0,
-        isReadoutHidden: false,
-        result: null,
-      }
+      return createExplodedState(state, totalTargetMs, nowMs)
     }
 
     return {
       ...state,
       phase: 'paused',
       startedAtMs: null,
+      explodedAtMs: null,
+      isExplosionFlashing: false,
       accumulatedMs: totalElapsedMs,
       displayMs: 0,
       isReadoutHidden: true,
@@ -197,6 +228,14 @@ export function pressPrimary(state: GameState, nowMs: number): GameState {
 }
 
 export function tick(state: GameState, nowMs: number): GameState {
+  if (state.phase === 'exploded') {
+    if (!state.isExplosionFlashing || state.explodedAtMs === null) return state
+    if (nowMs - state.explodedAtMs >= BOMB_EXPLOSION_FLASH_MS) {
+      return { ...state, isExplosionFlashing: false }
+    }
+    return state
+  }
+
   if (state.phase !== 'running' || state.startedAtMs === null) return state
   const segMs = Math.max(0, nowMs - state.startedAtMs)
 
@@ -224,15 +263,7 @@ export function tick(state: GameState, nowMs: number): GameState {
   const totalElapsedMs = state.accumulatedMs + segMs
   const totalTargetMs = state.targetSeconds * 1000
   if (totalElapsedMs >= totalTargetMs) {
-    return {
-      ...state,
-      phase: 'exploded',
-      startedAtMs: null,
-      accumulatedMs: totalTargetMs,
-      displayMs: 0,
-      isReadoutHidden: false,
-      result: null,
-    }
+    return createExplodedState(state, totalTargetMs, nowMs)
   }
 
   return state
@@ -251,8 +282,13 @@ export function getRemainingBombMs(state: GameState, nowMs: number): number | nu
   return null
 }
 
-// 只在需要隐藏读数或触发爆炸时安排定时器。
+// 只在需要隐藏读数、触发爆炸或结束短促闪红时安排定时器。
 export function getTimerDeadlineMs(state: GameState): number | null {
+  if (state.phase === 'exploded') {
+    return state.isExplosionFlashing && state.explodedAtMs !== null
+      ? state.explodedAtMs + BOMB_EXPLOSION_FLASH_MS
+      : null
+  }
   const { startedAtMs } = state
   if (state.phase !== 'running' || startedAtMs === null) return null
   if (state.mode === 'challenge') {
@@ -277,25 +313,10 @@ export function getDisplaySpec(state: GameState): DisplaySpec {
     if (state.isReadoutHidden) {
       return { kind: 'hidden' }
     }
-    const text = formatCents(Math.floor(state.displayMs / 10))
-    return {
-      kind: 'digits',
-      text,
-      narrowHundreds: text.length === 6 && text[0] === '1',
-    }
+    return makeDigitsDisplaySpec(formatCents(Math.floor(state.displayMs / 10)))
   }
   if (state.phase === 'result' && state.result) {
-    const text = state.result.actualSecondsText
-    return {
-      kind: 'digits',
-      text,
-      narrowHundreds: text.length === 6 && text[0] === '1',
-    }
+    return makeDigitsDisplaySpec(state.result.actualSecondsText)
   }
-  const text = formatCents(state.targetSeconds * 100)
-  return {
-    kind: 'digits',
-    text,
-    narrowHundreds: text.length === 6 && text[0] === '1',
-  }
+  return makeDigitsDisplaySpec(formatCents(state.targetSeconds * 100))
 }

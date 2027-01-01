@@ -42,3 +42,18 @@
   font-size: 16px;
   line-height: 24px;
 }
+
+.landing-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  flex-shrink: 0;
+  background: #030e25;
+}
+
+.landing-entry-text {
+  color: #9cb3d9;
+  font-size: 11px;
+  line-height: 16px;
+}

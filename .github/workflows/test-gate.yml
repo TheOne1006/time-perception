@@ -1,0 +1,91 @@
+name: Test gate
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 需要校验的 Git 提交号或分支引用
+        required: false
+        type: string
+        default: ''
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'feature/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-test:
+    name: 单元测试与静态校验
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      npm_config_registry: https://registry.npmjs.org/
+      TURBO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.12.0'
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            opencard/pnpm-lock.yaml
+
+      - name: 沙箱同步保护测试（纯 Node）
+        run: node --test --test-reporter=spec .github/preview.test.mjs
+
+      - name: 安装落地页和卡面依赖
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir opencard install --ignore-workspace --frozen-lockfile
+
+      - name: 双端 TypeScript 类型检查
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm --dir opencard exec tsc --noEmit
+
+      - name: 双端 ESLint 静态规范检查
+        run: |
+          pnpm exec eslint src shared
+          pnpm --dir opencard exec eslint src
+
+      - name: Feed 卡片与路由静态校验
+        run: |
+          pnpm run validate-feed-card
+          pnpm run check-routes
+
+      - name: 运行无浏览器单元测试
+        shell: bash
+        run: |
+          shopt -s nullglob globstar
+          tests=(tests/**/*.test.{ts,tsx,js,mjs})
+          if (( ${#tests[@]} == 0 )); then
+            echo '::error::未找到任何单元测试文件（tests/**/*.test.{ts,tsx,js,mjs}）'
+            exit 1
+          fi
+          node --import tsx --test --test-reporter=spec "${tests[@]}"
+
+      - name: 写入校验汇总
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### 前置测试校验结果"
+            echo "- 校验提交：\`${{ inputs.ref || github.sha }}\`"
+            echo "- 运行环境：Ubuntu 24.04 · 纯 Node 24.12.0（零 Python、无浏览器依赖）"
+            echo "- 覆盖项：沙箱同步保护测试、双端 TypeScript、双端 ESLint、Feed 卡片与路由校验、全量单元测试"
+          } >> "$GITHUB_STEP_SUMMARY"

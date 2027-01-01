@@ -139,4 +139,161 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.equal(renderer.render(tick(bombRun, 5000)), 'none')
     assert.deepEqual(stats(), beforeBombTick)
   })
+
+  it('调秒刻度每格 1 秒连续向左平移，10 → 11 → 12 秒无反向跳动', () => {
+    const rects: Array<{ fillStyle: string; x: number; y: number; w: number; h: number }> = []
+    const base = createMockCanvas(370, 442)
+    const origCtx = base.canvas.node.getContext('2d')!
+    const spyCtx: Canvas2DLike = {
+      ...origCtx,
+      fillRect(x, y, w, h) {
+        rects.push({ fillStyle: this.fillStyle, x, y, w, h })
+      },
+    }
+    const canvas: PanelCanvas = {
+      width: 370,
+      height: 442,
+      node: {
+        width: 0,
+        height: 0,
+        getContext(type: '2d') {
+          return type === '2d' ? spyCtx : null
+        },
+      },
+    }
+    const renderer = createPanelRenderer(canvas)
+
+    const majorXs = (seconds: number) => {
+      rects.length = 0
+      renderer.render(setTargetSeconds(createInitialState('landing'), seconds))
+      const dialTicks = rects.filter(r => r.fillStyle === '#00f2f5' && r.w === 6)
+      const maxH = Math.max(...dialTicks.map(r => r.h))
+      return dialTicks.filter(r => Math.abs(r.h - maxH) < 0.01).map(r => r.x)
+    }
+
+    const xs10 = majorXs(10)
+    const xs11 = majorXs(11)
+    const xs12 = majorXs(12)
+    assert.ok(xs10.includes(372), '10 秒时长刻度应位于中心 372')
+    assert.ok(xs11.includes(346.5), '11 秒时原 10 秒长刻度应左移 1 格至 346.5')
+    assert.ok(xs12.includes(321), '12 秒时原 10 秒长刻度应再左移 1 格至 321')
+  })
+
+  it('99 → 100 → 120 → 99 往返每次清空数字窗且窄百位仅在 100–120 启用，预设仅精确匹配时点亮', () => {
+    const fills: string[] = []
+    const translates: Array<[number, number]> = []
+    const texts: string[] = []
+    const base = createMockCanvas(370, 442)
+    const origCtx = base.canvas.node.getContext('2d')!
+    const spyCtx: Canvas2DLike = {
+      ...origCtx,
+      translate(x, y) {
+        translates.push([x, y])
+      },
+      fill() {
+        fills.push(this.fillStyle)
+      },
+      fillText(text) {
+        texts.push(text)
+      },
+    }
+    const canvas: PanelCanvas = {
+      width: 370,
+      height: 442,
+      node: {
+        width: 0,
+        height: 0,
+        getContext(type: '2d') {
+          return type === '2d' ? spyCtx : null
+        },
+      },
+    }
+    const renderer = createPanelRenderer(canvas)
+
+    const inspect = (seconds: number) => {
+      fills.length = 0
+      translates.length = 0
+      texts.length = 0
+      renderer.render(setTargetSeconds(createInitialState('landing'), seconds))
+      return {
+        clearedDisplay: fills.includes('#000000'),
+        hasNarrowOneShift: translates.some(([x]) => x === -70),
+        cyanCaps: fills.filter(c => c === '#00f2f5').length,
+      }
+    }
+
+    const r99 = inspect(99)
+    const r100 = inspect(100)
+    const r120 = inspect(120)
+    const rBack99 = inspect(99)
+    assert.equal(r99.clearedDisplay, true)
+    assert.equal(r99.hasNarrowOneShift, false)
+    assert.equal(r100.clearedDisplay, true)
+    assert.equal(r100.hasNarrowOneShift, true)
+    assert.equal(r120.clearedDisplay, true)
+    assert.equal(r120.hasNarrowOneShift, true)
+    assert.equal(rBack99.clearedDisplay, true)
+    assert.equal(rBack99.hasNarrowOneShift, false)
+
+    // 10 秒匹配 10秒预设（比非预设 37 秒多 1 个青色键帽）
+    const r10 = inspect(10)
+    const r37 = inspect(37)
+    assert.equal(r10.cyanCaps - r37.cyanCaps, 1)
+    assert.equal(r120.cyanCaps, r37.cyanCaps)
+  })
+
+  it('时间炸弹爆炸先闪红，闪红结束后恢复常规外壳配色但保留出局提示与重置键', () => {
+    const fills: string[] = []
+    const bgFills: string[] = []
+    const texts: string[] = []
+    const base = createMockCanvas(370, 442)
+    const origCtx = base.canvas.node.getContext('2d')!
+    const spyCtx: Canvas2DLike = {
+      ...origCtx,
+      fillRect() {
+        bgFills.push(this.fillStyle)
+      },
+      fill() {
+        fills.push(this.fillStyle)
+      },
+      fillText(text) {
+        texts.push(text)
+      },
+    }
+    const canvas: PanelCanvas = {
+      width: 370,
+      height: 442,
+      node: {
+        width: 0,
+        height: 0,
+        getContext(type: '2d') {
+          return type === '2d' ? spyCtx : null
+        },
+      },
+    }
+    const renderer = createPanelRenderer(canvas)
+
+    const running = pressPrimary(selectMode(createInitialState('card'), 'bomb'), 1000)
+    const explodedFlash = tick(running, 11000)
+    renderer.render(explodedFlash)
+    assert.ok(bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#2c0205'))
+    assert.ok(texts.includes('💥 BOOM!'))
+    assert.ok(texts.includes('当前玩家出局'))
+    assert.ok(texts.includes('重置'))
+
+    fills.length = 0
+    bgFills.length = 0
+    texts.length = 0
+    const explodedSettled = tick(explodedFlash, 11500)
+    assert.equal(explodedSettled.isExplosionFlashing, false)
+    renderer.render(explodedSettled)
+    assert.ok(bgFills.includes('#030e25'))
+    assert.ok(!bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#000000'))
+    assert.ok(!fills.includes('#2c0205'))
+    assert.ok(texts.includes('💥 BOOM!'))
+    assert.ok(texts.includes('当前玩家出局'))
+    assert.ok(texts.includes('重置'))
+  })
 })

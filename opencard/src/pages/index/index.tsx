@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
@@ -90,6 +91,16 @@ export default function IndexPage() {
     renderer?.render(state)
   }, [renderer, state])
 
+  // 普通个人页作品卡唯一卡内落地页入口，保持两端独立开局不同步局内状态。
+  const handleOpenLanding = useCallback(() => {
+    if (!taro) return
+    void navigateToMiniProgram(taro, {
+      path: 'pages/index/index',
+    }).catch(error => {
+      console.warn('打开时间感知落地页失败', error)
+    })
+  }, [taro])
+
   const hitZones = renderer?.getHitZones(state) ?? []
 
   return (
@@ -100,6 +111,9 @@ export default function IndexPage() {
         {hitZones.map(({ id, label, style, action }) => (
           <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
         ))}
+      </View>
+      <View className="landing-entry" ariaLabel="进入完整表盘" onClick={handleOpenLanding}>
+        <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
       </View>
     </View>
   )

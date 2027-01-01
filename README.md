@@ -1,5 +1,7 @@
 # 时间感知 · 抖音兴趣卡
 
+**界面设计**　构建卡面和落地页前，先看[白青机甲设计与交互说明](DESIGN.md)。以[赛璐璐机甲](docs/design/white-cyan/01-cel-mecha.png)为主，按[扁平机甲](docs/design/white-cyan/02-flat-mecha.png)简化小屏装饰。
+
 **用 GitHub 调试**　从本仓库分支向 `main` 提 PR，后续提交自动测试和打包。查看[抖音沙箱扫码与故障处理](docs/douyin-preview.md)。正式发布仍由人从本地操作。
 
 <a id="workflow"></a>

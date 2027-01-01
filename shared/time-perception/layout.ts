@@ -19,7 +19,7 @@ export type HitAction =
   | { readonly type: 'adjust'; readonly delta: -1 | 1 }
   | { readonly type: 'dial' }
   | { readonly type: 'preset'; readonly seconds: number }
-  | { readonly type: 'primary' }
+  | { readonly type: 'primary'; readonly expectedPhase?: GamePhase }
 
 export interface HitZone {
   readonly id: string
@@ -70,7 +70,7 @@ export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: stri
     },
   })
 
-  const primaryZone = makeZone('primary', primaryLabel, 56, 638, start, { type: 'primary' })
+  const primaryZone = makeZone('primary', primaryLabel, 56, 638, start, { type: 'primary', expectedPhase: phase })
   if (phase !== 'idle') {
     return [primaryZone]
   }
