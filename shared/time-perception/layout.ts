@@ -95,7 +95,7 @@ export function isHorizontalDialGesture(deltaX: number, deltaY: number): boolean
   return Math.abs(deltaX) >= Math.abs(deltaY) * 1.5
 }
 
-export function computeDialStepDelta(deltaX: number, deltaY: number): number {
-  if (!isHorizontalDialGesture(deltaX, deltaY)) return 0
+export function computeDialStepDelta(deltaX: number, deltaY = 0): number {
+  if (deltaY !== 0 && !isHorizontalDialGesture(deltaX, deltaY)) return 0
   return Math.trunc(deltaX / DIAL_PX_PER_SECOND)
 }

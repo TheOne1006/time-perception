@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CHALLENGE_VISIBLE_WINDOW_MS, SURFACE_CONFIG, type Surface } from './config'
+import { SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
   createInitialState,
+  getTimerDeadlineMs,
   pressPrimary,
   selectMode,
   setTargetSeconds,
@@ -73,7 +74,7 @@ export function useGameController(surface: Surface) {
     }
     if (origin.lockedAxis !== 'x' || !horizontal) return
 
-    const stepDelta = computeDialStepDelta(dx, dy)
+    const stepDelta = computeDialStepDelta(dx)
     const nextSeconds = origin.baseSeconds + stepDelta
     setState(current => setTargetSeconds(current, nextSeconds))
   }, [])
@@ -93,15 +94,13 @@ export function useGameController(surface: Surface) {
     })
   }, [surface])
 
-  const { phase, mode, startedAtMs, isReadoutHidden, targetSeconds, accumulatedMs } = state
+  const deadlineMs = getTimerDeadlineMs(state)
+  const challenge = state.mode === 'challenge'
   useEffect(() => {
-    if (phase !== 'running' || startedAtMs === null) return
-    const challenge = mode === 'challenge'
-    if (challenge && isReadoutHidden) return
+    if (deadlineMs === null) return
 
-    const deadlineMs = startedAtMs + (challenge ? CHALLENGE_VISIBLE_WINDOW_MS : targetSeconds * 1000 - accumulatedMs)
     let timeout: ReturnType<typeof setTimeout>
-    function update() {
+    const update = () => {
       const nowMs = Date.now()
       const remainingMs = deadlineMs - nowMs
       if (remainingMs > 0) {
@@ -113,7 +112,7 @@ export function useGameController(surface: Surface) {
     }
     update()
     return () => clearTimeout(timeout)
-  }, [phase, mode, startedAtMs, isReadoutHidden, targetSeconds, accumulatedMs])
+  }, [deadlineMs, challenge])
 
   return {
     state,

@@ -251,6 +251,17 @@ export function getRemainingBombMs(state: GameState, nowMs: number): number | nu
   return null
 }
 
+// 只在需要隐藏读数或触发爆炸时安排定时器。
+export function getTimerDeadlineMs(state: GameState): number | null {
+  const { startedAtMs } = state
+  if (state.phase !== 'running' || startedAtMs === null) return null
+  if (state.mode === 'challenge') {
+    return state.isReadoutHidden ? null : startedAtMs + CHALLENGE_VISIBLE_WINDOW_MS
+  }
+  const remainingMs = getRemainingBombMs(state, startedAtMs)
+  return remainingMs === null ? null : startedAtMs + remainingMs
+}
+
 export function getPrimaryLabel(state: GameState): PrimaryButtonLabel {
   if (state.phase === 'idle') return '开始'
   if (state.phase === 'running') return state.mode === 'challenge' ? '停止' : '暂停'
