@@ -57,6 +57,65 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual([call.args[1] for call in cli.call_args_list],
                              ['pull', 'status', 'push', 'status'])
 
+    def test_preview_runs_before_verify_and_writes_terminal_qr(self):
+        status = dict(conflicts=[], pendingCommit=False, unsynced={})
+        qr = self.root / 'preview.png'
+
+        def fake_cli(cwd, *args):
+            cmd = args[0]
+            if cmd == 'pull':
+                (Path(cwd) / 'card/.dycard').mkdir(parents=True, exist_ok=True)
+                return {'projectId': 'id'}
+            if cmd == 'status':
+                return status
+            if cmd == 'preview':
+                qr.write_bytes(b'\x89PNG\r\n\x1a\nfake-png')
+                return {
+                    'qrContent': 'snssdk1128://microapp?app_id=tt77290194e96f1e3301',
+                    'expiresAtText': '1月2日 12:00（北京时间）',
+                }
+            if cmd == 'verify':
+                return {'status': 'completed', 'exitCode': 0}
+            raise AssertionError(f'Unexpected command: {args}')
+
+        with patch.object(preview, 'snapshot', return_value=self.base), \
+             patch.object(preview, 'stage', return_value=False), \
+             patch.object(preview, 'cli', side_effect=fake_cli) as cli:
+            self.assertTrue(preview.preview('id', 'base', 'head', qr))
+            self.assertEqual([call.args[1] for call in cli.call_args_list],
+                             ['pull', 'status', 'preview', 'verify'])
+            qr_txt = qr.with_suffix('.qr.txt').read_text()
+            self.assertTrue(any(ch in qr_txt for ch in ('█', '▄', '▀')))
+            self.assertEqual(qr.with_suffix('.expires.txt').read_text().strip(),
+                             '1月2日 12:00（北京时间）')
+
+    def test_verify_failure_preserves_qr_and_writes_verify_log(self):
+        status = dict(conflicts=[], pendingCommit=False, unsynced={})
+        qr = self.root / 'preview.png'
+
+        def fake_cli(cwd, *args):
+            cmd = args[0]
+            if cmd == 'pull':
+                (Path(cwd) / 'card/.dycard').mkdir(parents=True, exist_ok=True)
+                return {'projectId': 'id'}
+            if cmd == 'status':
+                return status
+            if cmd == 'preview':
+                qr.write_bytes(b'\x89PNG\r\n\x1a\nfake-png')
+                return {'qrContent': 'snssdk1128://microapp?app_id=tt77290194e96f1e3301'}
+            if cmd == 'verify':
+                (Path(cwd) / '.dycard/verify.txt').write_text('port 10086 failed\n')
+                return None
+            raise AssertionError(f'Unexpected command: {args}')
+
+        with patch.object(preview, 'snapshot', return_value=self.base), \
+             patch.object(preview, 'stage', return_value=False), \
+             patch.object(preview, 'cli', side_effect=fake_cli):
+            self.assertFalse(preview.preview('id', 'base', 'head', qr))
+            self.assertTrue(qr.is_file())
+            self.assertTrue(qr.with_suffix('.qr.txt').is_file())
+            self.assertIn('port 10086 failed', qr.with_suffix('.txt').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
