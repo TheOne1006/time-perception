@@ -68,7 +68,7 @@ jobs:
           trap 'rm -f "$DOUYIN_AI_CONFIG" "$RUNNER_TEMP/preview.png" "$RUNNER_TEMP/preview.txt"' EXIT
           printf '%s' "$LOGIN" | base64 --decode > "$DOUYIN_AI_CONFIG"
           unset LOGIN
-          env -u PASSWORD node .github/preview.mjs "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
+          env -u PASSWORD python3 -I .github/preview.py "$PROJECT" HEAD "$REVISION" "$RUNNER_TEMP/preview.png"
           files=("$RUNNER_TEMP/preview.png")
           if [[ -f "$RUNNER_TEMP/preview.txt" ]]; then files+=("$RUNNER_TEMP/preview.txt"); fi
           7z a -t7z -mhe=on -p"$PASSWORD" "$RUNNER_TEMP/preview.7z" "${files[@]}" >/dev/null
