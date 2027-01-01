@@ -1,9 +1,29 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import zlib
 
 import preview
+
+
+def make_qr_png():
+    # Minimal valid 11x11 grayscale PNG with a 7x7 top-left finder square (2px quiet margin).
+    size = 11
+    raw = bytearray()
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            in_outer = 2 <= x <= 8 and 2 <= y <= 8
+            in_ring = 3 <= x <= 7 and 3 <= y <= 7
+            in_core = 4 <= x <= 6 and 4 <= y <= 6
+            dark = in_outer and (not in_ring or in_core)
+            raw.append(0 if dark else 255)
+    def chunk(tag, body):
+        return struct.pack('>I4s', len(body), tag) + body + struct.pack('>I', zlib.crc32(tag + body) & 0xffffffff)
+    ihdr = struct.pack('>IIBBBBB', size, size, 8, 0, 0, 0, 0)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(bytes(raw))) + chunk(b'IEND', b'')
 
 
 class PreviewTest(unittest.TestCase):
@@ -69,11 +89,8 @@ class PreviewTest(unittest.TestCase):
             if cmd == 'status':
                 return status
             if cmd == 'preview':
-                qr.write_bytes(b'\x89PNG\r\n\x1a\nfake-png')
-                return {
-                    'qrContent': 'snssdk1128://microapp?app_id=tt77290194e96f1e3301',
-                    'expiresAtText': '1月2日 12:00（北京时间）',
-                }
+                qr.write_bytes(make_qr_png())
+                return {'expiresAtText': '1月2日 12:00（北京时间）'}
             if cmd == 'verify':
                 return {'status': 'completed', 'exitCode': 0}
             raise AssertionError(f'Unexpected command: {args}')
@@ -101,8 +118,8 @@ class PreviewTest(unittest.TestCase):
             if cmd == 'status':
                 return status
             if cmd == 'preview':
-                qr.write_bytes(b'\x89PNG\r\n\x1a\nfake-png')
-                return {'qrContent': 'snssdk1128://microapp?app_id=tt77290194e96f1e3301'}
+                qr.write_bytes(make_qr_png())
+                return {}
             if cmd == 'verify':
                 (Path(cwd) / '.dycard/verify.txt').write_text('port 10086 failed\n')
                 return None

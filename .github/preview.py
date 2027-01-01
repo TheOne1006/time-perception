@@ -4,10 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 ROOTS = set("""src opencard shared config feed types patches scripts server closed-domain-server
 babel.config.js eslint.config.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml
@@ -92,20 +93,76 @@ def cli(root, *args):
     return reply['data']
 
 
-def render_qr(qr_content):
-    cli_bin = shutil.which('interest-card-cli')
-    if not qr_content or not cli_bin:
+def render_qr(png_bytes):
+    if not png_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
         return ''
-    js = (
-        'import { createRequire } from "node:module";'
-        'let s = ""; for await (const c of process.stdin) s += c;'
-        'const QRCode = createRequire(process.argv[1])("qrcode");'
-        'process.stdout.write((await QRCode.toString(s, '
-        '{ type: "terminal", small: true, errorCorrectionLevel: "L" })).trimEnd() + "\\n");'
-    )
-    result = subprocess.run(['node', '--input-type=module', '-e', js, os.path.realpath(cli_bin)],
-                            input=qr_content, text=True, capture_output=True, timeout=15)
-    return result.stdout if result.returncode == 0 else ''
+    pos, w, h, ct, idat = 8, 0, 0, 0, bytearray()
+    while pos + 8 <= len(png_bytes):
+        length, ctype = struct.unpack('>I4s', png_bytes[pos:pos + 8])
+        chunk = png_bytes[pos + 8:pos + 8 + length]
+        if ctype == b'IHDR':
+            w, h, bd, ct, _, _, inter = struct.unpack('>IIBBBBB', chunk)
+            if bd != 8 or inter != 0 or ct not in (0, 2, 4, 6):
+                return ''
+        elif ctype == b'IDAT':
+            idat.extend(chunk)
+        elif ctype == b'IEND':
+            break
+        pos += 12 + length
+    if not w or not h or not idat:
+        return ''
+    bpp = {0: 1, 2: 3, 4: 2, 6: 4}[ct]
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    rows, prev, idx = [], bytearray(stride), 0
+    for _ in range(h):
+        flt = raw[idx]
+        cur = bytearray(raw[idx + 1:idx + 1 + stride])
+        idx += 1 + stride
+        for x in range(stride):
+            a = cur[x - bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if flt == 1:
+                cur[x] = (cur[x] + a) & 0xff
+            elif flt == 2:
+                cur[x] = (cur[x] + b) & 0xff
+            elif flt == 3:
+                cur[x] = (cur[x] + ((a + b) >> 1)) & 0xff
+            elif flt == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                cur[x] = (cur[x] + pr) & 0xff
+        rows.append([cur[px * bpp] < 128 for px in range(w)])
+        prev = cur
+    x0 = y0 = x1 = -1
+    for y, row in enumerate(rows):
+        if any(row):
+            if y0 < 0:
+                y0, x0 = y, row.index(True)
+            x1 = max(x1, w - 1 - row[::-1].index(True))
+    if y0 < 0:
+        return ''
+    run = 0
+    while x0 + run < w and rows[y0][x0 + run]:
+        run += 1
+    scale = max(1, run // 7)
+    size = max(1, round((x1 - x0 + 1) / scale))
+    pad = [False] * (size + 4)
+    grid = [pad, pad]
+    for r in range(size):
+        py = min(h - 1, y0 + r * scale + scale // 2)
+        line = [rows[py][min(w - 1, x0 + c * scale + scale // 2)] for c in range(size)]
+        grid.append([False, False] + line + [False, False])
+    grid.extend([pad, pad])
+    chars = {(True, True): ' ', (True, False): '▄', (False, True): '▀', (False, False): '█'}
+    lines = []
+    for r in range(0, len(grid), 2):
+        top = grid[r]
+        bot = grid[r + 1] if r + 1 < len(grid) else [True] * len(top)
+        lines.append(''.join(chars[(t, b)] for t, b in zip(top, bot)))
+    return '\n'.join(lines) + '\n'
 
 
 def preview(project, base, revision, qr):
@@ -129,9 +186,12 @@ def preview(project, base, revision, qr):
             cli(root, 'deps', 'install', '--no-sync')
         # Run preview first so a sleeping sandbox wakes its dev services before dynamic verify.
         preview_data = cli(root, 'preview', '--output', str(qr)) or {}
-        if not qr.is_file() or not qr.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):
+        if not qr.is_file():
             raise ValueError('Missing preview PNG')
-        terminal_qr = render_qr(str(preview_data.get('qrContent') or ''))
+        png_bytes = qr.read_bytes()
+        if not png_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError('Missing preview PNG')
+        terminal_qr = render_qr(png_bytes)
         if terminal_qr:
             qr.with_suffix('.qr.txt').write_text(terminal_qr)
         expires = str(preview_data.get('expiresAtText') or '').splitlines()
