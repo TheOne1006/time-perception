@@ -48,6 +48,7 @@ function createMockCanvas(width: number, height: number) {
     scale() {},
     translate() {},
     transform() {},
+    clearRect() {},
     fillRect(x, y, w, h) {
       fillRectCalls += 1
       bgFills.push(this.fillStyle)
@@ -266,7 +267,7 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
     const running = pressPrimary(selectMode(createInitialState('card'), 'bomb'), 1000)
     const explodedFlash = tick(running, 11000)
     renderer.render(explodedFlash)
-    assert.ok(bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#b8323e'))
     assert.ok(fills.includes('#2c0205'))
     assert.ok(texts.includes('💥 BOOM!'))
     assert.ok(texts.includes('当前玩家出局'))
@@ -276,8 +277,8 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
     const explodedSettled = tick(explodedFlash, 11500)
     assert.equal(explodedSettled.isExplosionFlashing, false)
     renderer.render(explodedSettled)
-    assert.ok(bgFills.includes('#030e25'))
-    assert.ok(!bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#8da9cf'))
+    assert.ok(!fills.includes('#b8323e'))
     assert.ok(fills.includes('#000000'))
     assert.ok(!fills.includes('#2c0205'))
     assert.ok(texts.includes('💥 BOOM!'))

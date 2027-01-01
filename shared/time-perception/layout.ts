@@ -50,11 +50,13 @@ export interface HitZone {
   }
 }
 
-// 以 750 为横向坐标基准，纵向空间按容器宽高比平滑插值适配小卡（343×300）与大卡（370×442）。
+// 以 750 为横向坐标基准，先扣除右侧避让宽度得到实际可用宽度 availWidth，
+// 再以 availWidth 计算纵向高度 h，保证 X/Y 严格等比缩放（零横向压扁变形）。
 export function computeLayout(width: number, height: number, rightInset = 0): LayoutBox {
   const safeWidth = Math.max(1, width)
   const safeHeight = Math.max(1, height)
-  const h = (750 * safeHeight) / safeWidth
+  const availWidth = Math.max(1, safeWidth - Math.max(0, rightInset))
+  const h = (750 * safeHeight) / availWidth
   const fit = Math.max(0, Math.min(1, (h - 650) / 300))
   const row = (top: number, bottom: number, smallTop: number, smallBottom: number): RowBox => {
     const y = (h * (smallTop + (top - smallTop) * fit)) / 100
@@ -65,8 +67,7 @@ export function computeLayout(width: number, height: number, rightInset = 0): La
   }
   return {
     h,
-    // 卡面只收窄横向可用区域，纵向各行及弹窗按钮保持原高度。
-    panelScaleX: Math.max(0, 1 - Math.max(0, rightInset) / safeWidth),
+    panelScaleX: availWidth / safeWidth,
     mode: row(5.3, 19.6, 4.4, 18.1),
     screen: row(21.8, 48.9, 20, 46.8),
     dial: row(50.9, 62.7, 48.5, 62.5),

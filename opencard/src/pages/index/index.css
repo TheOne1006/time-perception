@@ -1,13 +1,12 @@
 .widget-root {
-  --widget-bg: #030e25;
-  --widget-border: #030e25;
+  --widget-bg: transparent;
+  --widget-border: transparent;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--widget-bg);
-  border: 1px solid var(--widget-border);
+  background: transparent;
   border-radius: 12px;
   overflow: hidden;
 }
@@ -45,22 +44,28 @@
 
 .entry-row {
   display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
   width: 100%;
-  height: 24px;
+  height: 26px;
+  padding-top: 2px;
   flex-shrink: 0;
 }
 
 .landing-entry {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   height: 24px;
   flex-shrink: 0;
-  background: #030e25;
+  border-radius: 12px;
+  background: rgba(3, 14, 37, 0.72);
 }
 
 .landing-entry-text {
-  color: #9cb3d9;
+  color: #cfe0ff;
   font-size: 11px;
   line-height: 16px;
 }

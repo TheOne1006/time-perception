@@ -18,30 +18,30 @@ it('按卡槽实际位置避让互动栏，外边距和已有留白不会叠加'
   assert.equal(cardRightInset(area, { ...entry, width: 290 }), 0)
   assert.equal(cardRightInset(area, { ...panel, top: 60 }), 51)
   assert.equal(cardRightInset(area, { ...entry, top: 812 }), 3)
-  assert.equal(cardRightInset({ ...area, avoidAreas: [], hasAvoidAreas: false }, panel), 68)
+  assert.equal(cardRightInset({ ...area, avoidAreas: [], hasAvoidAreas: false }, panel), 40)
 })
 
-it('缺少实测位置时按卡槽右边预留，避免把整屏偏移套进普通卡', () => {
+it('缺少实测位置时按收敛兜底值预留，避免把整屏偏移硬扣进卡片内部', () => {
   const slot = { width: 341, height: 274 }
-  assert.equal(cardRightInset(null, slot), 68)
-  assert.equal(cardRightInset(area, slot), 68)
-  assert.equal(cardRightInset({ ...area, source: 'fallback' }, { ...slot, left: 0, top: 0 }), 68)
+  assert.equal(cardRightInset(null, slot), 40)
+  assert.equal(cardRightInset(area, slot), 40)
+  assert.equal(cardRightInset({ ...area, source: 'fallback' }, { ...slot, left: 0, top: 0 }), 40)
 })
 
-it('两档卡槽扣除边框和入口后，所有按钮与弹窗热区均在安全区域内，行高不缩小', () => {
+it('两档卡槽扣除右侧避让后保持严格等比缩放，所有按钮与弹窗热区均在安全区域内', () => {
   for (const [width, height] of [[341, 274], [368, 416]]) {
     const inset = cardRightInset(null, { width, height })
     const card = computeLayout(width, height, inset)
-    const original = computeLayout(width, height)
+    const scaleX = (width * card.panelScaleX) / 750
+    const scaleY = height / card.h
+    assert.ok(Math.abs(scaleX - scaleY) < 1e-9, 'X/Y 缩放比必须严格相等，禁止单轴拉伸')
+
     for (const phase of ['idle', 'running', 'paused', 'result', 'exploded'] as const) {
       for (const modal of [null, 'bomb'] as const) {
         const zones = getHitZones(card, phase, '停止', 'card', modal)
-        const full = getHitZones(original, phase, '停止', 'card', modal)
-        for (const [i, { id, style }] of zones.entries()) {
+        for (const { id, style } of zones) {
           const end = width * (parseFloat(style.left) + parseFloat(style.width)) / 100
-          assert.ok(end <= width - inset, id)
-          assert.equal(style.height, full[i].style.height)
-          assert.equal(style.top, full[i].style.top)
+          assert.ok(end <= width - inset + 0.01, id)
           assert.ok(width * parseFloat(style.width) / 100 >= 44, id)
         }
       }

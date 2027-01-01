@@ -48,6 +48,7 @@ export interface Canvas2DLike {
   scale(x: number, y: number): void
   translate(x: number, y: number): void
   transform(a: number, b: number, c: number, d: number, e: number, f: number): void
+  clearRect(x: number, y: number, w: number, h: number): void
   fillRect(x: number, y: number, w: number, h: number): void
   beginPath(): void
   moveTo(x: number, y: number): void
@@ -256,8 +257,8 @@ function drawCenterStatusRow(
 function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): void {
   const { h, mode, screen, start } = box
   ctx.save()
-  ctx.fillStyle = flashing ? '#26030a' : '#030e25'
-  ctx.fillRect(0, 0, 750 / box.panelScaleX, h)
+  // 仅清理透明底板，避免在右侧避让区铺出多余的深蓝矩形块
+  ctx.clearRect(0, 0, 750 / box.panelScaleX, h)
 
   const a = screen.y + 21
   const b = screen.y + screen.height

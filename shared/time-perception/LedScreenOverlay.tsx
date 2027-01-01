@@ -148,7 +148,10 @@ export function SwitchModeModal({ box, width, targetMode }: SwitchModeModalProps
   })
 
   return (
-    <View className="switch-modal-backdrop">
+    <View
+      className="switch-modal-backdrop"
+      style={{ width: `${100 * box.panelScaleX}%`, borderRadius: '16px' }}
+    >
       <View className="switch-modal-card" style={pctRect(m.cardX, m.cardY, m.cardW, m.cardH)}>
         <View
           className="switch-modal-title-wrap"
