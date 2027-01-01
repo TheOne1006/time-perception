@@ -7,6 +7,7 @@ export interface RowBox {
 
 export interface LayoutBox {
   readonly h: number
+  readonly panelScaleX: number
   readonly mode: RowBox
   readonly screen: RowBox
   readonly dial: RowBox
@@ -50,7 +51,7 @@ export interface HitZone {
 }
 
 // 以 750 为横向坐标基准，纵向空间按容器宽高比平滑插值适配小卡（343×300）与大卡（370×442）。
-export function computeLayout(width: number, height: number): LayoutBox {
+export function computeLayout(width: number, height: number, rightInset = 0): LayoutBox {
   const safeWidth = Math.max(1, width)
   const safeHeight = Math.max(1, height)
   const h = (750 * safeHeight) / safeWidth
@@ -64,6 +65,8 @@ export function computeLayout(width: number, height: number): LayoutBox {
   }
   return {
     h,
+    // 卡面只收窄横向可用区域，纵向各行及弹窗按钮保持原高度。
+    panelScaleX: Math.max(0, 1 - Math.max(0, rightInset) / safeWidth),
     mode: row(5.3, 19.6, 4.4, 18.1),
     screen: row(21.8, 48.9, 20, 46.8),
     dial: row(50.9, 62.7, 48.5, 62.5),
@@ -103,8 +106,8 @@ export function getHitZones(
     label,
     action,
     style: {
-      left: `${x / 7.5}%`,
-      width: `${w / 7.5}%`,
+      left: `${(x * box.panelScaleX) / 7.5}%`,
+      width: `${(w * box.panelScaleX) / 7.5}%`,
       top: `${(100 * row.y) / h}%`,
       height: `${(100 * row.height) / h}%`,
     },

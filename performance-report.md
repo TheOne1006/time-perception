@@ -1,4 +1,83 @@
-# 时间感知 · 机甲面板绘制评估
+# 时间感知 · 七段 LED 渲染复评
+
+2027-01-01 · 卡面与落地页 · [离线 HTML 字形对比与源码](docs/design/led-seven-segment.html)
+
+**建议保留单张 Canvas、七段字形和按位更新。可以拆分文件，暂缓更换绘图库。** 带渐隐的一局，电脑上 90 次读数更新累计约 2.2 毫秒。改成最简单的矩形，累计约 1.1 毫秒，会失去切角。保留外观、只减少重复设置颜色，约省 0.24 毫秒。现有数据不足以说明手机上会更流畅或更省电。
+
+## 一局实际画了多少次
+
+只有目标时长大于 6 秒的计时挑战会连续刷新读数，最多持续 3 秒。用项目的 React 控制器和模拟时钟，分别回放卡面和落地页。下表按正常开局、不提前停表、不切换模式计算，排除开局、隐藏、结算等状态切换。
+
+| 场景 | 实时读数更新 | 其余时间 |
+|---|---:|---|
+| 计时挑战，目标 5、6 秒 | 0 | 开始即隐藏，停止时显示成绩 |
+| 计时挑战，目标 7、10、60 秒 | 各 90 次 | 满 3 秒切换一次隐藏态，之后到停止前 0 次周期重绘 |
+| 时间炸弹，目标 10 秒 | 0 | 到点触发爆炸，450 毫秒后结束闪红。暂停和继续按操作更新 |
+
+每次间隔按 33 毫秒模拟，开局的零读数另计。真实设备可能少画几次。两端在这 90 次更新中，挂载控制器的 React 组件额外渲染均为 0 次。停表按点击时刻算，读数刷新频率不决定成绩精度。见[刷新调度](shared/time-perception/use-game-controller.ts#L121)、[停表计算](shared/time-perception/game.ts#L211)和[定时器截止条件](shared/time-perception/game.ts#L347)。
+
+如果刚好在 10 秒或 60 秒停止，实时数字分别只占时长的 30% 或 5%。这个占比不能当作 CPU 占用率。两局的读数更新量相同，即使换库，也只影响开头那一小段。若真机恰好在开头卡顿，仍需单看这 3 秒。
+
+### 两版的区别在最后一秒
+
+| 取样版本 | 数字窗更新方式 | 隐藏后 |
+|---|---|---|
+| 提交 `5ce0024`，546 行 | 90 次均按位更新，累计画 121 个数字位，未重画小数点或「秒」 | 黑底 |
+| 提交 `b2eabd5`，776 行，含渐隐 | 70 次按位更新，累计画 95 个数字位。另有 20 次亮度改变，每次整窗画 4 位、小数点和「秒」，总计 175 个数字位 | 静态 `--.--` |
+
+逐次重画四位需要画 360 个数字位。相较之下，两版分别少画约 66% 和 51% 的数字位。进位时会同时改变多个数位。这里统计的是数字位数量，不是耗时降幅。
+
+渐隐版遵循 [ADR-0003](docs/adr/0003-static-led-dash-and-breath-fadeout.md)。[亮度计算](shared/time-perception/game.ts#L102)在第 2 至第 3 秒改变颜色，[数字窗](shared/time-perception/renderer.ts#L351)把颜色纳入变化判断，所以这 20 次整窗更新有视觉原因，外壳和按钮都没重画。
+
+## 找到的公开源码
+
+| 源码 | 可以借鉴什么 | 迁移判断 |
+|---|---|---|
+| [hakanrw/seven-segment-canvas · 单个 HTML](https://github.com/hakanrw/seven-segment-canvas/blob/master/index.html) | 最适合先看。每个数字用七个开关表示，用 `moveTo`、`lineTo` 画线 | 只借鉴画法。位序与本项目相反，线条也没有原来的切角。仓库未见明确许可，未复制源码 |
+| [hempflower/seg-js · Canvas 源码](https://github.com/hempflower/seg-js/blob/main/src/index.ts) · [示例](https://github.com/hempflower/seg-js#readme) | 外观最接近，支持红色斜体、小数点和独立段控制 | 浏览器封装读取元素尺寸、调度动画帧并清空整张画布。直接接管项目画布会擦掉面板。只值得参考字形和排版 |
+| [ajsoriar/digital-display · JS 源码](https://github.com/ajsoriar/digital-display/blob/master/dist/digital-display.js) | 用 HTML 和 CSS 控制每段的亮灭 | 依赖 DOM、`innerHTML` 和 `classList`。改成多组 Taro 节点后还要处理缩放和状态更新 |
+| [andygock/seven-segment-display · 简易 HTML](https://github.com/andygock/seven-segment-display/blob/master/example-simple.html) | [Web Component](https://github.com/andygock/seven-segment-display) 用很短的标签显示数字 | 内部使用 SVG，超出当前 OpenCard 组件范围 |
+
+**迁移时保留传入 `ctx` 的绘制函数即可。** [卡面](opencard/src/pages/index/index.tsx)经 `useCardTaro` 获取节点，[落地页](src/pages/index/index.tsx)经 Taro 查询节点，再取得 [Canvas 2D 上下文](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/canvas/v2/Canvas/Canvas.getContext)。两端继续共享原有调度器。卡面按项目的 [组件白名单](.agents/skills/douyin-interest-card-capability/references/opencard/component-guide.md)和 [Canvas 限制](.agents/skills/douyin-interest-card-capability/references/opencard/component/canvas.md)处理，不依赖 DOM、SVG、Path2D、Canvas 帧回调或离屏画布。
+
+本地 [HTML 示例](docs/design/led-seven-segment.html)无第三方依赖。打开后从 `00.01` 点到 `00.02`，两种字形都只重画末位，再点同一数值重画 0 位。矩形版核心是 `masks`、`bars` 和 `drawDigit`。示例只展示固定四位、小数点和横线，省略百位、单位、渐隐和页面生命周期。上下两张画布仅供比较，实际面板仍用一张。
+
+## 同一组读数的本地对照
+
+以下仅统计前 3 秒内 90 次 `updateLiveReadout` 的**绘图函数累计耗时**，取 40 轮中位数。替代方案只改临时副本的一项绘制策略，均未接入游戏。没有把第三方库的运行成本算成实测结果。
+
+| 画法 | 343 × 300 | 370 × 442 | 代价 |
+|---|---:|---:|---|
+| 提交版，恒亮按位更新 | 1.50 ms | 1.46 ms | 无渐隐，作为历史基线 |
+| `b2eabd5` 渐隐版，按位更新 | 2.21 ms | 2.22 ms | 本轮比较基准 |
+| 渐隐版，每次重画整个数字窗 | 4.52 ms | 4.52 ms | 无效重绘，淘汰 |
+| 渐隐版，每位只设一次颜色，逐段填充 | 1.97 ms | 1.97 ms | 两尺寸共 182 张数字窗采样逐像素一致 |
+| 渐隐版，每位合成一条路径再填充 | 1.81 ms | 1.80 ms | 边缘像素有差异，还要调整按段计数测试 |
+| 渐隐版，七段全部改为矩形 | 1.12 ms | 1.14 ms | 字形明显改变，见示例 |
+
+另做了一组亮度对照。在 343 × 300 下，把从全亮到全黑的 20 步改为 10 步，整窗更新从 20 次减到 10 次，累计时间从 2.19 降到 1.81 毫秒。可能看出亮度跳变，暂不建议减少步数。亮度已经归零后跳过两次黑底更新，只省约 0.06 毫秒。
+
+## 重构建议
+
+单字的[开关表和顶点](shared/time-perception/renderer.ts#L44)加上[绘制循环](shared/time-perception/renderer.ts#L165)约 32 行，含注释和空行，另复用通用多边形函数。两版这部分都一样。渐隐版的[数字窗排版和更新](shared/time-perception/renderer.ts#L315)另占约 100 行。图标、机甲外壳、模式拨片、中央区、主键、弹窗和各区状态判断也写在同一文件里，换数字库仍要保留这些职责。
+
+| 优先级 | 建议 | 复测依据 |
+|---|---|---|
+| P0 | 无需紧急重写。保留 [ADR-0001](docs/adr/0001-canvas-bitmask-slot-diff-rendering.md) 的按位更新、隐藏停刷和绕过 React 根组件的设计 | 用 6 秒、7 秒、时间炸弹三条路径确认隐藏后无周期绘制 |
+| P1 | 下次改界面时再按职责拆文件。数字窗负责字形、亮度、排版和上次读数，面板图形负责外壳、图标、按键和弹窗，`renderer.ts` 负责决定画哪一块。保持公开接口不变 | 保留同值零重画、单数位变化、99 ↔ 100、渐隐、静态横线、弹窗关闭和离场清理测试 |
+| P1 | 若真机开头有卡顿，先试每个数字只设一次 `fillStyle`，不改笔画顺序 | 同机同尺寸对比 0–2 秒与 2–3 秒的帧间隔 P95，检查边缘、停表响应与结果 |
+| P2 | 只有愿意改变外观或渐隐观感时，再考虑矩形或减少亮度级数 | 先看字形对比，再上真机验证。暂不增加字体、贴图或离屏缓存 |
+
+### 测量范围
+
+Apple M2、Node 24.12.0、`@napi-rs/canvas` 0.1.100，按项目 3 倍像素倍率绘制。录下两端控制器的回调，剔除 0 毫秒初值，回放 33 至 2970 毫秒的 90 次更新，读数按 10 毫秒向下取整。每种画法预热 8 轮，轮换顺序采样 40 轮。逐像素检查另做，包含初值。项目测试在 `5ce0024` 通过 26 项，在 `b2eabd5` 通过 35 项。HTML 在离线 Chrome 检查了切换、重复点击及 320、390、1024 像素宽度。
+
+计时未覆盖真实定时器调度、宿主通信、合成和屏幕显示。卡面与落地页的真机及抖音模拟器帧间隔 P95、GPU 绘制调用、内存、功耗和冷启动耗时均未采集。Canvas 2D 不统计三角面。本轮不改业务代码，未推送沙箱。
+
+---
+
+<details>
+<summary>历史记录 · 机甲布局原型 eeb6a77，以下数据和待办仅适用于当时的版本</summary>
 
 评估基于 `eeb6a77`，只测绘图成本。没有改动卡面、落地页或游戏逻辑。
 
@@ -47,3 +126,5 @@ Apple M2，Node 24.12.0，@napi-rs/canvas 0.1.100。读取[原型绘图函数](o
 | P0 | `drawMecha` 每次重复绘制全部文字和装甲 | 把数字绘制独立出来。实机对比整板、局部和独立小画布三组的帧间隔与内存，核对 99 到 100 秒往返无残影。 |
 | P1 | `selectKey` 同值也产生新对象 | 同值复用当前状态。重复选中同一档、到达上限再点加号时，检查无额外绘制。 |
 | P2 | `preparePanel` 固定使用 3 倍分辨率 | 若真机内存压力明显，再对比 2 倍与 3 倍的内存、字重和笔画清晰度。 |
+
+</details>

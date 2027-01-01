@@ -3,10 +3,21 @@ import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
+import {
+  LedScreenOverlay,
+  SwitchModeModal,
+  type LedScreenHandle,
+} from '../../../shared/time-perception/LedScreenOverlay'
 import { useGameController } from '../../../shared/time-perception/use-game-controller'
+
+interface MeasuredLandingPanel {
+  readonly canvas: PanelCanvas
+  readonly renderer: PanelRenderer
+}
 
 export default function Index() {
   const rendererRef = useRef<PanelRenderer | undefined>(undefined)
+  const ledRef = useRef<LedScreenHandle>(null)
   const {
     state,
     handleAction,
@@ -16,11 +27,12 @@ export default function Index() {
     resetToInitial,
   } = useGameController('landing', {
     onLiveReadout: (displayMs, alpha) => {
-      rendererRef.current?.updateLiveReadout(displayMs, alpha)
+      ledRef.current?.updateLiveReadout(displayMs, alpha)
     },
   })
 
-  const [renderer, setRenderer] = useState<PanelRenderer>()
+  const [panel, setPanel] = useState<MeasuredLandingPanel>()
+  const renderer = panel?.renderer
   rendererRef.current = renderer
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -33,7 +45,7 @@ export default function Index() {
   })
   useDidHide(() => {
     setVisible(false)
-    setRenderer(undefined)
+    setPanel(undefined)
     resetToInitial()
   })
 
@@ -55,7 +67,10 @@ export default function Index() {
           return
         }
         try {
-          setRenderer(createPanelRenderer(info))
+          setPanel({
+            canvas: info,
+            renderer: createPanelRenderer(info),
+          })
           setFailed(false)
         } catch {
           setFailed(true)
@@ -82,6 +97,22 @@ export default function Index() {
       <View className="flex min-h-0 flex-1 items-center justify-center px-4 pb-8">
         <View className="relative h-[116vw] max-h-full w-full max-w-[26rem]">
           <Canvas className="h-full w-full" type="2d" id="mecha" />
+          {panel ? (
+            <LedScreenOverlay
+              ref={ledRef}
+              box={panel.renderer.box}
+              width={panel.canvas.width}
+              height={panel.canvas.height}
+              state={state}
+            />
+          ) : null}
+          {panel && state.pendingSwitchMode !== null ? (
+            <SwitchModeModal
+              box={panel.renderer.box}
+              width={panel.canvas.width}
+              targetMode={state.pendingSwitchMode}
+            />
+          ) : null}
           {failed ? <Text className="absolute inset-x-0 top-1/2 text-center text-white">画面加载失败，请重新打开</Text> : null}
           {hitZones.map(({ id, label, style, action }) =>
             action.type === 'dial' ? (
@@ -89,7 +120,7 @@ export default function Index() {
                 key={id}
                 ariaLabel={label}
                 style={style}
-                className="absolute z-10"
+                className="absolute z-30"
                 onTouchStart={(event: ITouchEvent) => handleDialTouchStart(event.touches?.[0])}
                 onTouchMove={(event: ITouchEvent) => handleDialTouchMove(event.touches?.[0])}
                 onTouchEnd={handleDialTouchEnd}
@@ -100,7 +131,7 @@ export default function Index() {
                 key={id}
                 ariaLabel={label}
                 style={style}
-                className="absolute z-10"
+                className="absolute z-30"
                 onTouchStart={() => rendererRef.current?.setPrimaryPressed(true)}
                 onTouchEnd={() => rendererRef.current?.setPrimaryPressed(false)}
                 onTouchCancel={() => rendererRef.current?.setPrimaryPressed(false)}
@@ -114,7 +145,7 @@ export default function Index() {
                 key={id}
                 ariaLabel={label}
                 style={style}
-                className="absolute z-10"
+                className="absolute z-30"
                 onClick={() => handleAction(action)}
               />
             ),

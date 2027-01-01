@@ -93,7 +93,7 @@ describe('待开局配置、边界钳制、窄百位与同值幂等', () => {
   })
 })
 
-describe('计时挑战隐藏规则、呼吸渐隐曲线、静态破折号与 7 档结算', () => {
+describe('计时挑战隐藏规则、数字柔闪、静态横线与 7 档结算', () => {
   it('目标时长 > 6 秒时，仅前 3 秒显示实时读数，3 秒后切换为静态 --.-- 且隐藏期间 0 重绘', () => {
     const idle = setTargetSeconds(createInitialState('card'), 10)
     const running = pressPrimary(idle, 1000)
@@ -116,15 +116,17 @@ describe('计时挑战隐藏规则、呼吸渐隐曲线、静态破折号与 7 �
     assert.equal(tick(tHide, 25000), tHide)
   })
 
-  it('2.00s–3.00s 余弦呼吸渐隐曲线单调递减，量化去重正常生效', () => {
+  it('前三秒数字两次柔闪并回亮，最后平滑过渡到横线，亮度量化去重', () => {
     assert.equal(computeChallengeReadoutAlpha(0), 1)
+    assert.ok(computeChallengeReadoutAlpha(1510) < 0.6)
     assert.equal(computeChallengeReadoutAlpha(2000), 1)
-    assert.ok(Math.abs(computeChallengeReadoutAlpha(2500) - 0.5) < 1e-6)
+    assert.ok(computeChallengeReadoutAlpha(2475) < 0.4)
+    assert.equal(computeChallengeReadoutAlpha(2650), 1)
     assert.equal(computeChallengeReadoutAlpha(3000), 0)
     assert.equal(computeChallengeReadoutAlpha(3500), 0)
 
     let prev = 1
-    for (let ms = 2050; ms <= 3000; ms += 50) {
+    for (let ms = 2700; ms <= 3000; ms += 50) {
       const next = computeChallengeReadoutAlpha(ms)
       assert.ok(next <= prev, `alpha 应在 ${ms}ms 单调不增`)
       prev = next
@@ -166,17 +168,28 @@ describe('计时挑战隐藏规则、呼吸渐隐曲线、静态破折号与 7 �
     assert.equal(evaluateChallenge(11010, 10).rating.display, '🤣 时间都去哪了')
   })
 
-  it('实际用时达到 200 秒及以上时，不使用窄百位 1，并支持原位重置', () => {
-    const running = pressPrimary(setTargetSeconds(createInitialState('landing'), 10), 0)
-    const stopped = pressPrimary(running, 205340)
-    assert.equal(stopped.phase, 'result')
-    assert.equal(getPrimaryLabel(stopped), '重置')
-    assert.deepEqual(getDisplaySpec(stopped), { kind: 'digits', text: '205.34', narrowHundreds: false })
+  it('两端只有数字窗封顶 199.99，计时不会自动停止，偏差和评价按实际用时计算', () => {
+    for (const surface of ['card', 'landing'] as const) {
+      const running = pressPrimary(setTargetSeconds(createInitialState(surface), 120), 0)
+      assert.equal(tick(running, 205340).phase, 'running')
+      for (const [elapsed, text] of [
+        [199500, '199.50'], [199990, '199.99'], [199995, '199.99'],
+        [200000, '199.99'], [205340, '199.99'], [1000000, '199.99'],
+      ] as const) {
+        const result = pressPrimary(running, elapsed)
+        assert.deepEqual(getDisplaySpec(result), { kind: 'digits', text, narrowHundreds: true })
+        assert.deepEqual(result.result, evaluateChallenge(elapsed, running.targetSeconds))
+      }
+      const stopped = pressPrimary(running, 205340)
+      assert.equal(stopped.result?.actualSecondsText, '205.34')
+      assert.equal(stopped.result?.deviationText, surface === 'card' ? '晚了 115.34 秒' : '晚了 85.34 秒')
+      assert.equal(getPrimaryLabel(stopped), '重置')
 
-    const reset = pressPrimary(stopped, 206000)
-    assert.equal(reset.phase, 'idle')
-    assert.equal(reset.targetSeconds, 10)
-    assert.equal(reset.result, null)
+      const reset = pressPrimary(stopped, 206000)
+      assert.equal(reset.phase, 'idle')
+      assert.equal(reset.targetSeconds, running.targetSeconds)
+      assert.equal(reset.result, null)
+    }
   })
 })
 

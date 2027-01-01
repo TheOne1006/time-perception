@@ -54,12 +54,24 @@ export {
 } from './layout'
 
 export {
+  LED_ACTIVE_COLOR,
+  LED_ALERT_COLOR,
+  LED_GHOST_TEXT,
+  LED_HUNDREDS_CHAR,
+  LED_OFF_COLOR,
+  LED_UNIT_COLOR,
+  LED_UNIT_TEXT,
+  computeLedDisplayState,
+  getScreenWindowLayout,
+  type LedDisplayState,
+  type ScreenWindowLayout,
+} from './led-display'
+
+export {
   PRIMARY_AMBER,
   PRIMARY_BUTTON_COLORS,
   PRIMARY_PRESS_OFFSET,
-  SEGMENT_BITMASK,
   createPanelRenderer,
-  drawDisplayWindow,
   drawMechaFull,
   type Canvas2DLike,
   type PanelCanvas,

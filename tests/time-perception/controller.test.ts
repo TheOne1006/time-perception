@@ -75,7 +75,7 @@ it('时间炸弹交接暂停时不会爆炸，继续后只等剩余时间', t =>
   assert.equal(game().state.phase, 'exploded')
 })
 
-it('计时挑战前 3 秒旁路推送实时读数与 2–3s 呼吸渐隐 alpha，满 3000ms 精准提交一次隐藏态', t => {
+it('计时挑战前 3 秒旁路推送实时读数与两次柔闪，满 3000ms 精准提交一次隐藏态', t => {
   t.mock.timers.enable()
   const liveSamples: Array<{ ms: number; alpha: number }> = []
   const game = mountController(t, 'landing', {
@@ -86,23 +86,27 @@ it('计时挑战前 3 秒旁路推送实时读数与 2–3s 呼吸渐隐 alpha�
   act(() => game().handleAction({ type: 'primary' }))
   const rendersAfterStart = game.getRenderCount()
 
-  // 逐帧推进至 2970ms（90 * 33ms），覆盖 0–2s 全亮与 2–3s 渐隐窗口
+  // 逐帧推进至 2970ms（90 * 33ms），覆盖两次回亮与横线过渡
   for (let i = 0; i < 90; i++) {
     act(() => t.mock.timers.tick(33))
   }
   act(() => t.mock.timers.tick(2999 - 90 * 33))
 
-  const fullBright = liveSamples.filter(s => s.ms <= 2000)
-  const fading = liveSamples.filter(s => s.ms > 2000)
-  assert.ok(fullBright.length > 10 && fullBright.every(s => s.alpha === 1), '0–2s 应保持全亮 alpha=1')
-  assert.ok(fading.length > 5 && fading.some(s => s.alpha < 1 && s.alpha > 0), '2–3s 应推送平滑递减 alpha')
-  assert.equal(game.getRenderCount(), rendersAfterStart, '前 3 秒实时读数与渐隐不应触发 React 重渲染')
+  for (const center of [1510, 2475]) {
+    assert.ok(liveSamples.some(s => Math.abs(s.ms - center) < 40 && s.alpha < 0.65))
+    assert.ok(liveSamples.some(s => s.ms > center + 145 && s.ms < center + 220 && s.alpha === 1))
+  }
+  assert.ok(liveSamples.some(s => s.ms > 2800 && s.alpha < 0.5))
+  assert.equal(game.getRenderCount(), rendersAfterStart, '前 3 秒实时读数与柔闪不应触发 React 重渲染')
   assert.equal(game().state.isReadoutHidden, false)
 
   act(() => t.mock.timers.tick(1))
   assert.equal(game().state.isReadoutHidden, true)
   assert.equal(game().state.phase, 'running')
   assert.equal(game.getRenderCount(), rendersAfterStart + 1, '仅在 3000ms 隐藏瞬间提交一次 React 状态')
+  const afterHide = liveSamples.length
+  act(() => t.mock.timers.tick(30000))
+  assert.equal(liveSamples.length, afterHide)
 })
 
 it('时间炸弹运行中打开切模式确认框不暂停后台计时，到期自动关窗爆炸', t => {

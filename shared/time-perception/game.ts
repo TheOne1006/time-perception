@@ -5,6 +5,7 @@ import {
   CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
   CHALLENGE_VISIBLE_WINDOW_MS,
   HIDDEN_DASH_TEXT,
+  MAX_READOUT_CENTS,
   RATING_RULES,
   READOUT_ALPHA_QUANTIZE_STEPS,
   SURFACE_CONFIG,
@@ -63,7 +64,9 @@ function createExplodedState(state: GameState, totalTargetMs: number, nowMs: num
   }
 }
 
-function makeDigitsDisplaySpec(text: string): DisplaySpec {
+// 仅在生成数字窗读数时封顶，保留真实用时、偏差与评价。
+export function makeDigitsDisplaySpec(cents: number): DisplaySpec {
+  const text = formatCents(Math.min(MAX_READOUT_CENTS, cents))
   return {
     kind: 'digits',
     text,
@@ -99,10 +102,20 @@ export function formatCents(cents: number): string {
 }
 
 export function computeChallengeReadoutAlpha(segMs: number): number {
-  if (segMs <= CHALLENGE_FADE_START_MS) return 1
+  if (segMs < CHALLENGE_FADE_START_MS) {
+    // 两次轻闪均避开整秒，亮度先下降再恢复，避免提供持续节拍。
+    if (segMs < 2000) return softFlash(segMs, 1510, 175, 0.48)
+    return softFlash(segMs, 2475, 140, 0.64)
+  }
   if (segMs >= CHALLENGE_VISIBLE_WINDOW_MS) return 0
   const t = (segMs - CHALLENGE_FADE_START_MS) / CHALLENGE_FADE_DURATION_MS
   return 0.5 * (1 + Math.cos(Math.PI * t))
+}
+
+function softFlash(ms: number, center: number, radius: number, depth: number): number {
+  const distance = Math.abs(ms - center)
+  if (distance >= radius) return 1
+  return 1 - depth * 0.5 * (1 + Math.cos(Math.PI * distance / radius))
 }
 
 export function quantizeReadoutAlpha(alpha: number, steps = READOUT_ALPHA_QUANTIZE_STEPS): number {
@@ -373,10 +386,10 @@ export function getDisplaySpec(state: GameState): DisplaySpec {
     if (state.isReadoutHidden) {
       return { kind: 'dash', text: HIDDEN_DASH_TEXT }
     }
-    return makeDigitsDisplaySpec(formatCents(Math.floor(state.displayMs / 10)))
+    return makeDigitsDisplaySpec(Math.floor(state.displayMs / 10))
   }
   if (state.phase === 'result' && state.result) {
-    return makeDigitsDisplaySpec(state.result.actualSecondsText)
+    return makeDigitsDisplaySpec(state.result.actualCents)
   }
-  return makeDigitsDisplaySpec(formatCents(state.targetSeconds * 100))
+  return makeDigitsDisplaySpec(state.targetSeconds * 100)
 }
