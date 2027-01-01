@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  DASH_LED_ALPHA,
+  HIDDEN_DASH_TEXT,
+  LED_ACTIVE_COLOR,
+  LED_ALERT_COLOR,
+  LED_GHOST_TEXT,
+  LED_OFF_COLOR,
+  PRIMARY_AMBER,
+  PRIMARY_BUTTON_COLORS,
+  PRIMARY_PRESS_OFFSET,
   adjustTargetSeconds,
+  cancelModeSwitch,
+  computeLayout,
+  computeLedDisplayState,
   createInitialState,
   createPanelRenderer,
+  getDisplaySpec,
+  getScreenWindowLayout,
   pressPrimary,
   selectMode,
   setTargetSeconds,
@@ -16,6 +30,11 @@ function createMockCanvas(width: number, height: number) {
   let fillRectCalls = 0
   let fillCalls = 0
   let fillTextCalls = 0
+  const fills: string[] = []
+  const bgFills: string[] = []
+  const texts: string[] = []
+  const rects: Array<{ fillStyle: string; x: number; y: number; w: number; h: number }> = []
+
   const ctx: Canvas2DLike = {
     fillStyle: '',
     strokeStyle: '',
@@ -29,8 +48,11 @@ function createMockCanvas(width: number, height: number) {
     scale() {},
     translate() {},
     transform() {},
-    fillRect() {
+    clearRect() {},
+    fillRect(x, y, w, h) {
       fillRectCalls += 1
+      bgFills.push(this.fillStyle)
+      rects.push({ fillStyle: this.fillStyle, x, y, w, h })
     },
     beginPath() {},
     moveTo() {},
@@ -38,10 +60,12 @@ function createMockCanvas(width: number, height: number) {
     closePath() {},
     fill() {
       fillCalls += 1
+      fills.push(this.fillStyle)
     },
     strokeText() {},
-    fillText() {
+    fillText(text) {
       fillTextCalls += 1
+      texts.push(text)
     },
   }
   const canvas: PanelCanvas = {
@@ -57,12 +81,23 @@ function createMockCanvas(width: number, height: number) {
   }
   return {
     canvas,
+    ctx,
+    fills,
+    bgFills,
+    texts,
+    rects,
+    clearLogs() {
+      fills.length = 0
+      bgFills.length = 0
+      texts.length = 0
+      rects.length = 0
+    },
     stats: () => ({ fillRectCalls, fillCalls, fillTextCalls }),
   }
 }
 
-describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
-  it('小卡（343×300）和大卡（370×442）热区均在 0%–100% 范围内，且开局后仅保留主键热区', () => {
+describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
+  it('小卡（343×300）和大卡（370×442）热区与数字窗均在 0%–100% 范围内', () => {
     for (const [w, h] of [
       [343, 300],
       [370, 442],
@@ -71,20 +106,37 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
       const renderer = createPanelRenderer(canvas)
       const idle = createInitialState('card')
       const idleZones = renderer.getHitZones(idle)
-      assert.equal(idleZones.length, 10) // 2 个模式、加减、5 档预设、主键
+      assert.equal(idleZones.length, 10)
       for (const zone of idleZones) {
         const left = parseFloat(zone.style.left)
-        const width = parseFloat(zone.style.width)
+        const widthPct = parseFloat(zone.style.width)
         const top = parseFloat(zone.style.top)
-        const height = parseFloat(zone.style.height)
-        assert.ok(left >= 0 && left + width <= 100.1, `水平越界: ${zone.id}`)
-        assert.ok(top >= 0 && top + height <= 100.1, `纵向越界: ${zone.id}`)
+        const heightPct = parseFloat(zone.style.height)
+        assert.ok(left >= 0 && left + widthPct <= 100.1, `水平越界: ${zone.id}`)
+        assert.ok(top >= 0 && top + heightPct <= 100.1, `纵向越界: ${zone.id}`)
       }
 
+      const win = getScreenWindowLayout(renderer.box, w, h)
+      const winLeft = parseFloat(win.style.left)
+      const winWidth = parseFloat(win.style.width)
+      const winTop = parseFloat(win.style.top)
+      const winHeight = parseFloat(win.style.height)
+      assert.ok(winLeft > 0 && winLeft + winWidth < 100)
+      assert.ok(winTop > 0 && winTop + winHeight < 100)
+      assert.ok(win.fontSize >= 14)
+      assert.ok(win.hundredsWidth > 0 && win.digitsWidth > win.hundredsWidth)
+
       const running = pressPrimary(idle, 0)
-      const runZones = renderer.getHitZones(running)
-      assert.equal(runZones.length, 1)
-      assert.equal(runZones[0].id, 'primary')
+      assert.deepEqual(
+        renderer.getHitZones(running).map(z => z.id),
+        ['mode-challenge', 'mode-bomb', 'primary'],
+      )
+
+      const prompting = selectMode(running, 'bomb')
+      assert.deepEqual(
+        renderer.getHitZones(prompting).map(z => z.id),
+        ['modal-cancel', 'modal-confirm'],
+      )
     }
   })
 
@@ -98,73 +150,102 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.deepEqual(landing.filter(zone => zone.action.type !== 'dial'), card)
   })
 
-  it('同值重复操作返回 none（0 重绘），计时挑战前 3 秒仅触发 display 局部重绘，隐藏后与时间炸弹 0 实时重绘', () => {
+  it('读数变化、3 秒隐藏切换与切模式弹窗开关均实现 0 Canvas 重绘', () => {
     const { canvas, stats } = createMockCanvas(343, 436)
     const renderer = createPanelRenderer(canvas)
 
     const idle = createInitialState('card')
     assert.equal(renderer.render(idle), 'full')
 
-    // 重复选择同一模式 / 同一预设 -> 同一状态引用 -> 0 重绘
     const beforeSame = stats()
     assert.equal(renderer.render(selectMode(idle, 'challenge')), 'none')
     assert.equal(renderer.render(setTargetSeconds(idle, 10)), 'none')
     assert.deepEqual(stats(), beforeSame)
 
-    // 开始 10 秒计时挑战 -> 整板重绘一次（收起调秒与预设）
     const run = pressPrimary(idle, 1000)
-    assert.equal(renderer.render(run), 'full')
+    assert.equal(renderer.render(run), 'partial')
 
-    // 前 3 秒实时读数 -> 仅触发 display 局部重绘（不重绘外壳背景 fillRect）
-    const beforeLocal = stats()
-    const t1 = tick(run, 1500)
-    assert.equal(renderer.render(t1), 'display')
-    assert.equal(stats().fillRectCalls, beforeLocal.fillRectCalls)
-
-    // 到达 3 秒隐藏读数 -> 局部清空一次数字窗
-    const tHide = tick(t1, 4000)
-    assert.equal(renderer.render(tHide), 'display')
-
-    // 隐藏后继续 tick -> 0 重绘
-    const beforeHiddenTick = stats()
+    // 实时读数推进（00.01 -> 00.02 -> 3000ms 隐藏）Canvas 零重绘
+    const beforeTicks = stats()
+    const t1 = tick(run, 1010)
+    const t2 = tick(t1, 1020)
+    const tHide = tick(t2, 4000)
+    assert.equal(renderer.render(t1), 'none')
+    assert.equal(renderer.render(t2), 'none')
+    assert.equal(renderer.render(tHide), 'none')
     assert.equal(renderer.render(tick(tHide, 7000)), 'none')
-    assert.deepEqual(stats(), beforeHiddenTick)
+    assert.deepEqual(stats(), beforeTicks)
 
-    // 时间炸弹全程 0 实时读数重绘
+    // 切模式弹窗由 DOM 覆盖层渲染，打开和取消均不触发 Canvas 重绘
+    const prompting = selectMode(tHide, 'bomb')
+    assert.equal(renderer.render(prompting), 'none')
+    assert.equal(renderer.setPrimaryPressed(true), 'none')
+    const canceled = cancelModeSwitch(prompting)
+    assert.equal(renderer.render(canceled), 'none')
+    assert.deepEqual(stats(), beforeTicks)
+
+    // 待机态切到时间炸弹仅重绘模式拨片
+    assert.equal(renderer.render(idle), 'partial')
     const bombIdle = selectMode(adjustTargetSeconds(idle, 0), 'bomb')
-    assert.equal(renderer.render(bombIdle), 'full')
+    const beforeBombMode = stats()
+    assert.equal(renderer.render(bombIdle), 'partial')
+    assert.equal(stats().fillRectCalls, beforeBombMode.fillRectCalls)
     const bombRun = pressPrimary(bombIdle, 1000)
-    assert.equal(renderer.render(bombRun), 'full')
+    assert.equal(renderer.render(bombRun), 'partial')
     const beforeBombTick = stats()
     assert.equal(renderer.render(tick(bombRun, 5000)), 'none')
     assert.deepEqual(stats(), beforeBombTick)
   })
 
+  it('DSEG7 数字窗状态映射：底影、窄百位 1、横线交叉淡入淡出、灭屏与爆炸均无 Hack', () => {
+    const idle = createInitialState('landing')
+
+    // 99 秒 -> 百位暗，4 位 99.00，底影 88.88
+    const led99 = computeLedDisplayState(getDisplaySpec(setTargetSeconds(idle, 99)))
+    assert.equal(led99.hundredsOn, false)
+    assert.equal(led99.hundredsColor, LED_OFF_COLOR)
+    assert.equal(led99.ghostText, LED_GHOST_TEXT)
+    assert.equal(led99.digitsText, '99.00')
+    assert.equal(led99.digitsOpacity, 1)
+    assert.equal(led99.dashOpacity, 0)
+
+    // 100 秒 / 120 秒 -> 独立窄百位点亮，4 位保持固定宽度 00.00 / 20.00
+    const led120 = computeLedDisplayState(getDisplaySpec(setTargetSeconds(idle, 120)))
+    assert.equal(led120.hundredsOn, true)
+    assert.equal(led120.hundredsColor, LED_ACTIVE_COLOR)
+    assert.equal(led120.digitsText, '20.00')
+
+    // 最后 305ms 过渡（fading=true, alpha=0.4）：数字渐隐、横线层渐显
+    const fading = computeLedDisplayState(getDisplaySpec(pressPrimary(idle, 0)), 0.4, true)
+    assert.equal(fading.digitsOpacity, 0.4)
+    assert.ok(Math.abs(fading.dashOpacity - 0.6 * DASH_LED_ALPHA) < 1e-9)
+
+    // 灭屏（alpha=0, fading=false）：前景透明度 0，自然露出暗蓝 88.88 底影
+    const blackout = computeLedDisplayState(getDisplaySpec(idle), 0, false)
+    assert.equal(blackout.digitsOpacity, 0)
+    assert.equal(blackout.dashOpacity, 0)
+    assert.equal(blackout.ghostText, '88.88')
+
+    // 隐藏态：仅展示静态 '--.--' 横线层
+    const hidden = computeLedDisplayState({ kind: 'dash', text: HIDDEN_DASH_TEXT })
+    assert.equal(hidden.digitsText, '')
+    assert.equal(hidden.digitsOpacity, 0)
+    assert.equal(hidden.dashText, '--.--')
+    assert.equal(hidden.dashOpacity, DASH_LED_ALPHA)
+
+    // 爆炸态：警戒红 00.00
+    const exploded = computeLedDisplayState({ kind: 'exploded', text: '00.00' })
+    assert.equal(exploded.digitsColor, LED_ALERT_COLOR)
+    assert.equal(exploded.digitsText, '00.00')
+    assert.equal(exploded.hundredsOn, false)
+  })
+
   it('调秒刻度每格 1 秒连续向左平移，10 → 11 → 12 秒无反向跳动', () => {
-    const rects: Array<{ fillStyle: string; x: number; y: number; w: number; h: number }> = []
-    const base = createMockCanvas(370, 442)
-    const origCtx = base.canvas.node.getContext('2d')!
-    const spyCtx: Canvas2DLike = {
-      ...origCtx,
-      fillRect(x, y, w, h) {
-        rects.push({ fillStyle: this.fillStyle, x, y, w, h })
-      },
-    }
-    const canvas: PanelCanvas = {
-      width: 370,
-      height: 442,
-      node: {
-        width: 0,
-        height: 0,
-        getContext(type: '2d') {
-          return type === '2d' ? spyCtx : null
-        },
-      },
-    }
+    const { canvas, rects, clearLogs } = createMockCanvas(370, 442)
     const renderer = createPanelRenderer(canvas)
 
     const majorXs = (seconds: number) => {
-      rects.length = 0
+      clearLogs()
       renderer.render(setTargetSeconds(createInitialState('landing'), seconds))
       const dialTicks = rects.filter(r => r.fillStyle === '#00f2f5' && r.w === 6)
       const maxH = Math.max(...dialTicks.map(r => r.h))
@@ -179,121 +260,115 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
     assert.ok(xs12.includes(321), '12 秒时原 10 秒长刻度应再左移 1 格至 321')
   })
 
-  it('99 → 100 → 120 → 99 往返每次清空数字窗且窄百位仅在 100–120 启用，预设仅精确匹配时点亮', () => {
-    const fills: string[] = []
-    const translates: Array<[number, number]> = []
-    const texts: string[] = []
-    const base = createMockCanvas(370, 442)
-    const origCtx = base.canvas.node.getContext('2d')!
-    const spyCtx: Canvas2DLike = {
-      ...origCtx,
-      translate(x, y) {
-        translates.push([x, y])
-      },
-      fill() {
-        fills.push(this.fillStyle)
-      },
-      fillText(text) {
-        texts.push(text)
-      },
-    }
-    const canvas: PanelCanvas = {
-      width: 370,
-      height: 442,
-      node: {
-        width: 0,
-        height: 0,
-        getContext(type: '2d') {
-          return type === '2d' ? spyCtx : null
-        },
-      },
-    }
-    const renderer = createPanelRenderer(canvas)
-
-    const inspect = (seconds: number) => {
-      fills.length = 0
-      translates.length = 0
-      texts.length = 0
-      renderer.render(setTargetSeconds(createInitialState('landing'), seconds))
-      return {
-        clearedDisplay: fills.includes('#000000'),
-        hasNarrowOneShift: translates.some(([x]) => x === -70),
-        cyanCaps: fills.filter(c => c === '#00f2f5').length,
-      }
-    }
-
-    const r99 = inspect(99)
-    const r100 = inspect(100)
-    const r120 = inspect(120)
-    const rBack99 = inspect(99)
-    assert.equal(r99.clearedDisplay, true)
-    assert.equal(r99.hasNarrowOneShift, false)
-    assert.equal(r100.clearedDisplay, true)
-    assert.equal(r100.hasNarrowOneShift, true)
-    assert.equal(r120.clearedDisplay, true)
-    assert.equal(r120.hasNarrowOneShift, true)
-    assert.equal(rBack99.clearedDisplay, true)
-    assert.equal(rBack99.hasNarrowOneShift, false)
-
-    // 10 秒匹配 10秒预设（比非预设 37 秒多 1 个青色键帽）
-    const r10 = inspect(10)
-    const r37 = inspect(37)
-    assert.equal(r10.cyanCaps - r37.cyanCaps, 1)
-    assert.equal(r120.cyanCaps, r37.cyanCaps)
-  })
-
   it('时间炸弹爆炸先闪红，闪红结束后恢复常规外壳配色但保留出局提示与重置键', () => {
-    const fills: string[] = []
-    const bgFills: string[] = []
-    const texts: string[] = []
-    const base = createMockCanvas(370, 442)
-    const origCtx = base.canvas.node.getContext('2d')!
-    const spyCtx: Canvas2DLike = {
-      ...origCtx,
-      fillRect() {
-        bgFills.push(this.fillStyle)
-      },
-      fill() {
-        fills.push(this.fillStyle)
-      },
-      fillText(text) {
-        texts.push(text)
-      },
-    }
-    const canvas: PanelCanvas = {
-      width: 370,
-      height: 442,
-      node: {
-        width: 0,
-        height: 0,
-        getContext(type: '2d') {
-          return type === '2d' ? spyCtx : null
-        },
-      },
-    }
+    const { canvas, fills, bgFills, texts, clearLogs } = createMockCanvas(370, 442)
     const renderer = createPanelRenderer(canvas)
 
     const running = pressPrimary(selectMode(createInitialState('card'), 'bomb'), 1000)
     const explodedFlash = tick(running, 11000)
     renderer.render(explodedFlash)
-    assert.ok(bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#b8323e'))
     assert.ok(fills.includes('#2c0205'))
     assert.ok(texts.includes('💥 BOOM!'))
     assert.ok(texts.includes('当前玩家出局'))
     assert.ok(texts.includes('重置'))
 
-    fills.length = 0
-    bgFills.length = 0
-    texts.length = 0
+    clearLogs()
     const explodedSettled = tick(explodedFlash, 11500)
     assert.equal(explodedSettled.isExplosionFlashing, false)
     renderer.render(explodedSettled)
-    assert.ok(bgFills.includes('#030e25'))
-    assert.ok(!bgFills.includes('#26030a'))
+    assert.ok(fills.includes('#8da9cf'))
+    assert.ok(!fills.includes('#b8323e'))
     assert.ok(fills.includes('#000000'))
     assert.ok(!fills.includes('#2c0205'))
     assert.ok(texts.includes('💥 BOOM!'))
     assert.ok(texts.includes('当前玩家出局'))
     assert.ok(texts.includes('重置'))
   })
+
+  it('运行与暂停态中央区仅渲染极简单行状态文案与矢量图标，不含教学副标题', () => {
+    const { canvas, texts, clearLogs } = createMockCanvas(370, 442)
+    const renderer = createPanelRenderer(canvas)
+    const bannedSubtitles = [
+      '凭感觉点击「停止」',
+      '随时点「暂停」交接给下一位',
+      '请交给下一位点击「继续」',
+      '时间炸弹运行中',
+      '已暂停交接',
+    ]
+
+    const challengeRun = pressPrimary(setTargetSeconds(createInitialState('card'), 15), 1000)
+    renderer.render(challengeRun)
+    assert.ok(texts.includes('目标 15 秒'))
+    assert.ok(texts.includes('计时中'))
+    for (const s of bannedSubtitles) assert.ok(!texts.includes(s), `不应出现旧文案: ${s}`)
+
+    clearLogs()
+    const bombIdle = selectMode(createInitialState('card'), 'bomb')
+    const bombRun = pressPrimary(bombIdle, 1000)
+    renderer.render(bombRun)
+    assert.ok(texts.includes('计时中'))
+    for (const s of bannedSubtitles) assert.ok(!texts.includes(s), `不应出现旧文案: ${s}`)
+
+    clearLogs()
+    const bombPaused = pressPrimary(bombRun, 4000)
+    renderer.render(bombPaused)
+    assert.ok(texts.includes('已暂停'))
+    for (const s of bannedSubtitles) assert.ok(!texts.includes(s), `不应出现旧文案: ${s}`)
+  })
+
+  it('主操作键按语义变色，且 setPrimaryPressed 仅重绘主按钮脏区', () => {
+    const { canvas, fills, texts, stats, clearLogs } = createMockCanvas(370, 442)
+    const renderer = createPanelRenderer(canvas)
+
+    const idle = createInitialState('card')
+    renderer.render(idle)
+    assert.ok(fills.includes(PRIMARY_BUTTON_COLORS['开始'].background))
+    assert.equal(PRIMARY_PRESS_OFFSET, 5)
+
+    clearLogs()
+    const beforePress = stats()
+    assert.equal(renderer.setPrimaryPressed(true), 'partial')
+    assert.equal(renderer.setPrimaryPressed(true), 'none')
+    assert.equal(stats().fillRectCalls, beforePress.fillRectCalls)
+    assert.deepEqual(texts, ['开始'])
+
+    assert.equal(renderer.setPrimaryPressed(false), 'partial')
+    assert.equal(renderer.setPrimaryPressed(false), 'none')
+
+    clearLogs()
+    const bombRun = pressPrimary(selectMode(idle, 'bomb'), 1000)
+    renderer.render(bombRun)
+    assert.ok(fills.includes(PRIMARY_AMBER))
+
+    clearLogs()
+    const bombPaused = pressPrimary(bombRun, 3000)
+    renderer.render(bombPaused)
+    assert.ok(fills.includes(PRIMARY_BUTTON_COLORS['继续'].background))
+
+    clearLogs()
+    const exploded = tick(pressPrimary(bombPaused, 5000), 15000)
+    renderer.render(exploded)
+    assert.ok(fills.includes(PRIMARY_BUTTON_COLORS['重置'].background))
+  })
+})
+
+it('弹窗切入时只复位落地页已按下的主键，取消后可再次按下', () => {
+  const { canvas } = createMockCanvas(340, 430)
+  const renderer = createPanelRenderer(canvas)
+  const running = pressPrimary(createInitialState('landing'), 0)
+  renderer.render(running)
+  assert.equal(renderer.setPrimaryPressed(true), 'partial')
+  const prompt = selectMode(running, 'bomb')
+  assert.equal(renderer.render(prompt), 'partial')
+  assert.equal(renderer.render(cancelModeSwitch(prompt)), 'none')
+  assert.equal(renderer.setPrimaryPressed(true), 'partial')
+})
+
+it('窄卡上按取整后的真实尺寸为单位留足空间', () => {
+  for (const width of [90, 130, 210, 290, 317]) {
+    const win = getScreenWindowLayout(computeLayout(width, 266), width, 266)
+    const occupied = win.hundredsWidth + win.digitsWidth + win.unitMarginLeft + win.unitFontSize
+    assert.ok(occupied <= width * parseFloat(win.style.width) / 100 * 0.9)
+  }
 })

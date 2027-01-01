@@ -1,8 +1,10 @@
 # 时间感知 · 抖音兴趣卡
 
+**需求与术语**　开发或改动功能前，先看[现行需求与验收标准](docs/requirements.md)、[术语表](GLOSSARY.md)及[架构决策记录](docs/adr/)。
+
 **界面设计**　构建卡面和落地页前，先看[白青机甲设计与交互说明](DESIGN.md)。以[赛璐璐机甲](docs/design/white-cyan/01-cel-mecha.png)为主，按[扁平机甲](docs/design/white-cyan/02-flat-mecha.png)简化小屏装饰。
 
-**用 GitHub 调试**　从本仓库分支向 `main` 提 PR，后续提交自动测试和打包。查看[抖音沙箱扫码与故障处理](docs/douyin-preview.md)。正式发布仍由人从本地操作。
+**用 GitHub 调试**　本仓库采用 Gitflow（`main` 生产分支 + `develop` 开发分支）；向 `main` 提 PR 可自动触发测试、打包与测试沙箱出码。查看[抖音沙箱扫码与故障处理](docs/douyin-preview.md)。正式发布仍由人从本地操作。
 
 <a id="workflow"></a>
 ## 开发一个功能的完整流程
@@ -103,12 +105,12 @@ git diff --cached --stat
 git commit -m "chore: 保存时间感知初始模板和开发说明"
 ```
 
-**每次开发新功能**，从干净的主分支创建功能分支。下文假定主分支名为 `main`。继续已有任务时切回原功能分支即可。
+**每次开发新功能**，按 Gitflow 从干净的 `develop` 分支切出 `feature/<slug>` 分支（或使用 `git flow feature start <slug>`），收敛至 `main` 时通过 `release/<version>` 完成合并与打标。继续已有任务时切回原功能分支即可。
 
 ```bash
 git status --short
-git switch main
-git switch -c feat/time-challenge
+git switch develop
+git switch -c feature/my-topic
 ```
 
 <a id="tdd"></a>
@@ -159,11 +161,11 @@ $mattpocock-skills:code-review 以 main 为基准，按 .scratch/time-challenge/
 <a id="build"></a>
 ## ⑨ 构建验证
 
-模板没有 `pnpm test` 脚本，也没有业务用例。在[测试驱动开发](#tdd)中创建测试后，用以下命令运行。第一行的文件名换成实际文件名，第二行运行 `tests/` 直属目录下的全部用例。
+先运行沙箱同步保护测试与 `tests/time-perception/` 下的全部业务与渲染单测：
 
 ```bash
-node --import tsx --test tests/time-challenge.test.ts
-node --import tsx --test tests/*.test.ts
+python3 -B .github/test_preview.py
+node --import tsx --test tests/time-perception/*.test.ts
 ```
 
 逐条执行下面的命令。发现失败就查看第一处报错，修复后复跑。类型检查、静态检查和构建分别验证不同问题。
@@ -188,15 +190,6 @@ pnpm run check-routes
 ```
 
 卡面产物在 `opencard/dist/`，抖音落地页在 `dist-tt/`，网页预览在 `dist-web/`。若提示缺少路由文件，先确认整包构建已成功。
-
-### 初始模板实测结果（临时副本）
-
-| 检查 | 结果与下一步 |
-| --- | --- |
-| 安装、两端类型、卡面 lint、三种前端构建、整包构建、构建后路由检查 | 通过。网页首页和直接引用的脚本、样式均返回 HTTP 200 |
-| 根目录 `lint` | 未通过。落地页仍是空模板，完成 [首页](src/pages/index/index.tsx) 后复查 |
-| `validate-feed-card` | 未通过。`ContentInfoList[0].PageURL` 为空。按真实落地页路由和平台规则配置后复查 |
-| 业务测试、云端校验和真机 | 尚未验收。首个功能应补业务用例，并记录实际操作结果 |
 
 <a id="commit"></a>
 ## ⑩ 提交代码
@@ -267,48 +260,36 @@ interest-card-cli preview --json
 
 ```text
 .
+├── shared/time-perception/   # 双端共享核心（状态机、布局计算、Canvas 三脏区渲染、DSEG7 数字层与确认遮罩）
 ├── src/                      # 落地页源码（Taro + React，H5 / 抖音小程序）
 │   ├── pages/                # 页面目录（落地页入口等）
 │   ├── components/           # 落地页通用组件
-│   ├── hooks/                # 自定义 React Hooks
-│   ├── lib/                  # 业务工具与逻辑模块
-│   ├── assets/               # 静态资源
 │   └── app.ts / app.config.ts / network.ts  # 应用入口、路由配置与网络封装
 │
 ├── opencard/                 # 兴趣卡卡面工程（独立依赖与构建）
-│   ├── src/                  # 卡面业务源码
+│   ├── src/                  # 卡面业务源码（含宿主动态安全区避让 safe-area.ts）
 │   ├── card-data/            # 卡面本地模拟数据
 │   ├── config/               # 卡面构建配置
-│   ├── types/                # 卡面类型声明
 │   └── project.card.json / package.json     # 卡面工程与依赖配置
 │
-├── feed/                     # 兴趣卡作品元数据
-│   ├── feed-card.json        # 作品配置（标题、跳转路由等）
-│   └── custom-card-schema.json # 自定义卡片 Schema
-│
-├── server/                   # 主后端服务（NestJS）
-│   ├── src/                  # 服务端业务源码
-│   └── scripts/ / Dockerfile / run.sh       # 构建、部署与启动脚本
-│
-├── closed-domain-server/     # 闭环域后端服务（NestJS）
-│   ├── src/                  # 服务端业务源码
-│   └── scripts/ / Dockerfile / run.sh       # 构建、部署与启动脚本
-│
-├── config/                   # 根目录构建与路由配置
-│   ├── index.ts              # Taro 编译配置
-│   └── card-routing.json     # 卡面与落地页路由映射
-│
-├── scripts/                  # 工程校验、开发与打包脚本
-│   ├── check-routes.js       # 路由一致性校验
-│   ├── validate-feed-card.js # feed-card.json 校验
-│   └── dev_run.sh / lint.sh / pack.sh       # 启动、检查与打包脚本
-│
-├── types/                    # 全局 TypeScript 类型声明（宿主能力、组件等）
+├── tests/time-perception/    # 双端状态机、控制器、Canvas 局部重绘、DSEG7 数字层与安全区单测
+├── feed/                     # 兴趣卡作品元数据（feed-card.json、custom-card-schema.json）
+├── config/                   # 根目录构建与路由配置（index.ts、card-routing.json）
+├── scripts/                  # 工程校验、开发与打包脚本（受控模板脚本，勿修改）
+├── server/                   # 主后端服务模板（当前 card-routing 为纯前端 none 模式）
+├── closed-domain-server/     # 闭环域后端服务模板
+├── types/                    # 全局 TypeScript 类型声明
 ├── patches/                  # 第三方依赖补丁（pnpm patch）
 │
 ├── docs/                     # 项目文档
+│   ├── requirements.md       # 现行需求与验收标准（合并后的唯一需求基线）
+│   ├── douyin-preview.md     # GitHub PR 构建与抖音测试沙箱预览说明
+│   ├── adr/                  # 架构决策记录（ADR-0002～0004）
+│   ├── design/white-cyan/    # 白青机甲设计参考图与提示词存档
 │   └── agents/               # Agent 协作规范（任务管理、分诊标签、术语与决策）
-├── .agents/                  # 抖音 CLI 安装的项目级 Skills
-├── AGENTS.md                 # Agent 入口说明
-└── package.json / tsconfig.json / turbo.json / project.tt.json  # 根目录工程与工具链配置
+├── DESIGN.md                 # 白青机甲视觉设计、交互状态与视觉交接契约
+├── GLOSSARY.md               # 统一业务术语表与避用词
+├── performance-report.md     # 渲染性能基线报告
+├── AGENTS.md                 # Agent 入口规则与最高优先级渲染性能原则
+└── package.json / tsconfig.json / turbo.json / project.tt.json
 ```
