@@ -1,20 +1,47 @@
-import { useCallback, useEffect, useState } from 'react'
-import { navigateToMiniProgram } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  navigateToMiniProgram,
+  useCardSafeArea,
+  type CardSafeArea,
+} from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
+import {
+  LedScreenOverlay,
+  type LedScreenHandle,
+} from '../../../../shared/time-perception/LedScreenOverlay'
+import { SwitchModeModal } from '../../../../shared/time-perception/SwitchModeModal'
 import { useGameController } from '../../../../shared/time-perception/use-game-controller'
+import { cardContentLayout } from './safe-area'
 import './index.css'
 
+interface MeasuredPanel {
+  readonly canvas: PanelCanvas
+  readonly renderer: PanelRenderer
+  readonly area: CardSafeArea | null
+}
+
 export default function IndexPage() {
-  const { state, handleAction, resetToInitial } = useGameController('card')
+  const panelRef = useRef<MeasuredPanel | undefined>(undefined)
+  const ledRef = useRef<LedScreenHandle>(null)
+  const { state, handleAction, resetToInitial } = useGameController('card', {
+    onLiveReadout: (displayMs, alpha) => {
+      ledRef.current?.updateLiveReadout(displayMs, alpha)
+    },
+  })
 
   const [taro, setTaro] = useState<openCardTaro>()
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
-  const [renderer, setRenderer] = useState<PanelRenderer>()
+  const [area, setArea] = useState<CardSafeArea | null>(null)
+  const [content, setContent] = useState<ReturnType<typeof cardContentLayout> | null>(null)
+  const [panel, setPanel] = useState<MeasuredPanel>()
+  const renderer = panel?.renderer
   const [failed, setFailed] = useState(false)
+  const interactive = visible && !failed && area !== null && panel?.area === area
 
+  useCardSafeArea(setArea)
   useCardTaro(api => {
     setTaro(api)
   })
@@ -25,7 +52,9 @@ export default function IndexPage() {
   })
   useDidHide(() => {
     setVisible(false)
-    setRenderer(undefined)
+    panelRef.current = undefined
+    setPanel(undefined)
+    setContent(null)
     resetToInitial()
   })
 
@@ -37,7 +66,7 @@ export default function IndexPage() {
     let observer: ReturnType<openCardTaro['createIntersectionObserver']> | undefined
     setFailed(false)
 
-    // 预加载时卡槽可能为 0×0，等进入视口再按真实尺寸初始化画布。
+    // 预加载时卡槽可能为 0×0，先测外层卡槽计算可用宽度，稳定后再按画布真实尺寸初始化。
     function measure(attempt = 0) {
       if (!taro || stopped) return
       pending = false
@@ -48,12 +77,16 @@ export default function IndexPage() {
       }, 250)
       timer = timeout
       const query = taro.createSelectorQuery()
+      query.select('#card-slot').fields({ size: true, rect: true })
       query.select('#mecha').fields({ node: true, size: true })
+      query.select('#card-body').fields({ size: true })
       query.exec(result => {
-        const info = result?.[0] as PanelCanvas | undefined
+        const slot = result?.[0] as { left?: number; top?: number; width: number; height: number } | undefined
+        const info = result?.[1] as PanelCanvas | undefined
+        const body = result?.[2] as { height: number } | undefined
         if (stopped || timer !== timeout || !info?.node) return
-        clearTimeout(timer)
-        if (!info.width || !info.height) {
+        if (!slot?.width || !slot?.height || !info.width || !info.height) {
+          clearTimeout(timer)
           pending = true
           timer = setTimeout(measure, 1000)
           if (!observer) {
@@ -70,8 +103,34 @@ export default function IndexPage() {
           return
         }
         observer?.disconnect()
+        const layout = cardContentLayout(area, slot)
+        if (layout.width <= 0) {
+          clearTimeout(timer)
+          setFailed(true)
+          return
+        }
+        if (layout.width !== content?.width || layout.marginLeft !== content.marginLeft) {
+          clearTimeout(timer)
+          setContent(layout)
+          return
+        }
+        // 40px 仅用于临时排版。已有宿主快照时，必须等卡槽位置可用才恢复点击。
+        if (area && (slot.left == null || slot.top == null)) return
+        // 样式可能先于原生画布生效。允许 1px 取整误差，旧尺寸沿用本次查询的限次重试。
+        if (!body?.height || Math.abs(info.width - layout.width) > 1 || Math.abs(info.height - body.height) > 1) return
+        clearTimeout(timer)
         try {
-          setRenderer(createPanelRenderer(info))
+          const canvas = { node: info.node, width: info.width, height: info.height }
+          const last = panelRef.current
+          const reuse = last && last.canvas.node === canvas.node && last.canvas.width === canvas.width &&
+            last.canvas.height === canvas.height
+          const next = {
+            canvas,
+            renderer: reuse ? last.renderer : createPanelRenderer(canvas),
+            area,
+          }
+          panelRef.current = next
+          setPanel(next)
           setFailed(false)
         } catch {
           setFailed(true)
@@ -85,7 +144,7 @@ export default function IndexPage() {
       clearTimeout(timer)
       observer?.disconnect()
     }
-  }, [taro, ready, visible])
+  }, [taro, ready, visible, area, content])
 
   useEffect(() => {
     renderer?.render(state)
@@ -101,19 +160,43 @@ export default function IndexPage() {
     })
   }, [taro])
 
-  const hitZones = renderer?.getHitZones(state) ?? []
+  const hitZones = interactive ? renderer?.getHitZones(state) ?? [] : []
+
+  const contentStyle = content ? { width: `${content.width}px`, marginLeft: `${content.marginLeft}px` } : undefined
 
   return (
-    <View className="widget-root">
-      <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
+    <View id="card-slot" className="widget-root">
+      <View id="card-body" className="widget-body widget-adaptive" style={contentStyle} __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
-        {failed && <Text className="mecha-error">画面加载失败，请重新打开</Text>}
+        {panel ? (
+          <LedScreenOverlay
+            ref={ledRef}
+            box={panel.renderer.box}
+            width={panel.canvas.width}
+            height={panel.canvas.height}
+            state={state}
+          />
+        ) : null}
+        {panel && state.pendingSwitchMode !== null ? (
+          <SwitchModeModal
+            box={panel.renderer.box}
+            width={panel.canvas.width}
+            targetMode={state.pendingSwitchMode}
+          />
+        ) : null}
+        {failed ? <Text className="mecha-error">画面加载失败，请重新打开</Text> : null}
         {hitZones.map(({ id, label, style, action }) => (
           <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
         ))}
       </View>
-      <View className="landing-entry" ariaLabel="进入完整表盘" onClick={handleOpenLanding}>
-        <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
+      <View className="entry-row" style={contentStyle}>
+        <View
+          className="landing-entry"
+          ariaLabel="进入完整表盘"
+          onClick={interactive && state.pendingSwitchMode === null ? handleOpenLanding : undefined}
+        >
+          <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
+        </View>
       </View>
     </View>
   )

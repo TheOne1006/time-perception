@@ -1,0 +1,71 @@
+.switch-modal-backdrop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 20;
+  background-color: rgba(4, 9, 28, 0.72);
+}
+
+.switch-modal-card {
+  position: absolute;
+  background-color: #0d1730;
+  border: 2px solid #00f2f5;
+  border-radius: 14px;
+  box-sizing: border-box;
+}
+
+.switch-modal-text-wrap {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.switch-modal-title {
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.switch-modal-body {
+  color: #9cb3d9;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.switch-modal-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
+.switch-modal-btn-cancel {
+  background-color: #19243e;
+  border: 2px solid #04091c;
+}
+
+.switch-modal-btn-confirm {
+  background-color: #fc1c23;
+  border: 2px solid #04091c;
+}
+
+.switch-modal-btn-text {
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

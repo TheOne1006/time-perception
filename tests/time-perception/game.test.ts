@@ -2,22 +2,28 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   BOMB_EXPLOSION_FLASH_MS,
+  HIDDEN_DASH_TEXT,
   PRESET_SECONDS,
   SURFACE_CONFIG,
   adjustTargetSeconds,
+  cancelModeSwitch,
+  computeChallengeReadoutAlpha,
   computeDialStepDelta,
+  confirmModeSwitch,
   createInitialState,
   evaluateChallenge,
   getDisplaySpec,
   getPrimaryLabel,
   getRemainingBombMs,
   pressPrimary,
+  quantizeReadoutAlpha,
   selectMode,
   setTargetSeconds,
+  shouldEmitLiveReadout,
   tick,
 } from '../../shared/time-perception'
 
-describe('Ticket 02: 公共核心目录与双端初始配置', () => {
+describe('公共核心目录与双端初始配置', () => {
   it('卡面与落地页共享五档预设，目标时长上限分别为 90 秒和 120 秒', () => {
     assert.deepEqual(PRESET_SECONDS, [5, 10, 20, 60, 90])
     assert.deepEqual(SURFACE_CONFIG.card, { minSeconds: 1, maxSeconds: 90, defaultSeconds: 10 })
@@ -28,6 +34,7 @@ describe('Ticket 02: 公共核心目录与双端初始配置', () => {
     const card = createInitialState('card')
     assert.equal(card.mode, 'challenge')
     assert.equal(card.phase, 'idle')
+    assert.equal(card.pendingSwitchMode, null)
     assert.equal(card.targetSeconds, 10)
     assert.equal(getPrimaryLabel(card), '开始')
     assert.deepEqual(getDisplaySpec(card), { kind: 'digits', text: '10.00', narrowHundreds: false })
@@ -40,7 +47,7 @@ describe('Ticket 02: 公共核心目录与双端初始配置', () => {
   })
 })
 
-describe('Ticket 03: 待开局配置、边界钳制、窄百位与同值幂等', () => {
+describe('待开局配置、边界钳制、窄百位与同值幂等', () => {
   it('切换模式保留当前目标时长，且重复选中同一模式返回同一状态引用', () => {
     const s1 = setTargetSeconds(createInitialState('card'), 37)
     const s2 = selectMode(s1, 'bomb')
@@ -86,15 +93,14 @@ describe('Ticket 03: 待开局配置、边界钳制、窄百位与同值幂等',
   })
 })
 
-describe('Ticket 04: 计时挑战隐藏规则、超时继续计时与 7 档结算', () => {
-  it('目标时长 > 6 秒时，仅前 3 秒显示实时读数，3 秒后隐藏且隐藏期间不再变化', () => {
+describe('计时挑战隐藏规则、数字柔闪、静态横线与 7 档结算', () => {
+  it('目标时长 > 6 秒时，仅前 3 秒显示实时读数，3 秒后切换为静态 --.-- 且隐藏期间 0 重绘', () => {
     const idle = setTargetSeconds(createInitialState('card'), 10)
     const running = pressPrimary(idle, 1000)
     assert.equal(running.phase, 'running')
     assert.equal(running.isReadoutHidden, false)
     assert.equal(getPrimaryLabel(running), '停止')
-    // 开始后锁定模式与目标时长
-    assert.equal(selectMode(running, 'bomb'), running)
+    // 开始后仍锁定目标时长调整
     assert.equal(adjustTargetSeconds(running, 1), running)
 
     const t1 = tick(running, 2456)
@@ -102,7 +108,7 @@ describe('Ticket 04: 计时挑战隐藏规则、超时继续计时与 7 档结�
 
     const tHide = tick(t1, 4000)
     assert.equal(tHide.isReadoutHidden, true)
-    assert.deepEqual(getDisplaySpec(tHide), { kind: 'hidden' })
+    assert.deepEqual(getDisplaySpec(tHide), { kind: 'dash', text: HIDDEN_DASH_TEXT })
 
     // 隐藏后继续 tick 不产生新状态对象（0 重绘）
     assert.equal(tick(tHide, 8500), tHide)
@@ -110,103 +116,198 @@ describe('Ticket 04: 计时挑战隐藏规则、超时继续计时与 7 档结�
     assert.equal(tick(tHide, 25000), tHide)
   })
 
-  it('目标时长 <= 6 秒时全程隐藏读数且 tick 不产生新状态', () => {
+  it('前三秒数字两次柔闪并回亮，最后平滑过渡到横线，亮度量化去重', () => {
+    assert.equal(computeChallengeReadoutAlpha(0), 1)
+    assert.ok(computeChallengeReadoutAlpha(1510) < 0.6)
+    assert.equal(computeChallengeReadoutAlpha(2000), 1)
+    assert.ok(computeChallengeReadoutAlpha(2475) < 0.4)
+    assert.equal(computeChallengeReadoutAlpha(2650), 1)
+    assert.equal(computeChallengeReadoutAlpha(3000), 0)
+    assert.equal(computeChallengeReadoutAlpha(3500), 0)
+
+    let prev = 1
+    for (let ms = 2700; ms <= 3000; ms += 50) {
+      const next = computeChallengeReadoutAlpha(ms)
+      assert.ok(next <= prev, `alpha 应在 ${ms}ms 单调不增`)
+      prev = next
+    }
+
+    assert.equal(quantizeReadoutAlpha(0.51), 0.5)
+    assert.equal(quantizeReadoutAlpha(1.2), 1)
+    assert.equal(quantizeReadoutAlpha(-0.2), 0)
+    assert.equal(shouldEmitLiveReadout(2000, 1, 2000, 1), false)
+    assert.equal(shouldEmitLiveReadout(2000, 1, 2010, 1), true)
+    assert.equal(shouldEmitLiveReadout(2000, 1, 2000, 0.95), true)
+  })
+
+  it('目标时长 <= 6 秒时全程显示静态 --.-- 且 tick 不产生新状态', () => {
     const idle6 = setTargetSeconds(createInitialState('card'), 6)
     const running = pressPrimary(idle6, 500)
     assert.equal(running.isReadoutHidden, true)
-    assert.deepEqual(getDisplaySpec(running), { kind: 'hidden' })
+    assert.deepEqual(getDisplaySpec(running), { kind: 'dash', text: HIDDEN_DASH_TEXT })
     assert.equal(tick(running, 1500), running)
     assert.equal(tick(running, 4500), running)
   })
 
   it('四舍五入两位小数与 7 档绝对偏差边界完全匹配业务规格', () => {
-    // 10.004s -> 10.00s -> 完美命中（时间之神）
     const r0 = evaluateChallenge(10004, 10)
     assert.equal(r0.actualSecondsText, '10.00')
     assert.equal(r0.isPerfect, true)
     assert.equal(r0.deviationText, '完美命中')
     assert.equal(r0.rating.display, '👑 时间之神')
 
-    // 9.97s -> 早了 0.03 秒（人形原子钟）
     const r1 = evaluateChallenge(9970, 10)
     assert.equal(r1.deviationText, '早了 0.03 秒')
     assert.equal(r1.rating.display, '🎯 人形原子钟')
 
-    // 10.10s -> 晚了 0.10 秒（时间大师）
     assert.equal(evaluateChallenge(10100, 10).rating.display, '🔥 时间大师')
-    // 9.70s -> 绝对偏差 0.30s（相当精准）
     assert.equal(evaluateChallenge(9700, 10).rating.display, '😎 相当精准')
-    // 9.50s & 10.50s -> 均为略有偏差
     assert.equal(evaluateChallenge(9500, 10).rating.display, '🙂 略有偏差')
     assert.equal(evaluateChallenge(10500, 10).rating.display, '🙂 略有偏差')
-    // 11.00s -> 差了点意思；11.01s -> 时间都去哪了
     assert.equal(evaluateChallenge(11000, 10).rating.display, '😅 差了点意思')
     assert.equal(evaluateChallenge(11010, 10).rating.display, '🤣 时间都去哪了')
   })
 
-  it('实际用时达到 200 秒及以上时，不使用窄百位 1，并支持原位重置', () => {
-    const running = pressPrimary(setTargetSeconds(createInitialState('landing'), 10), 0)
-    const stopped = pressPrimary(running, 205340)
-    assert.equal(stopped.phase, 'result')
-    assert.equal(getPrimaryLabel(stopped), '重置')
-    assert.deepEqual(getDisplaySpec(stopped), { kind: 'digits', text: '205.34', narrowHundreds: false })
+  it('两端超时后继续计时，读数和偏差使用同一份百分之一秒结算值', () => {
+    for (const surface of ['card', 'landing'] as const) {
+      const running = pressPrimary(setTargetSeconds(createInitialState(surface), 120), 0)
+      assert.equal(tick(running, 205340).phase, 'running')
+      for (const [elapsed, text] of [
+        [199500, '199.50'], [199990, '199.99'], [199994, '199.99'], [199995, '200.00'],
+        [200000, '200.00'], [205340, '205.34'], [999995, '1000.00'], [1000000, '1000.00'],
+      ] as const) {
+        const result = pressPrimary(running, elapsed)
+        assert.deepEqual(getDisplaySpec(result), { kind: 'digits', text, narrowHundreds: elapsed < 199995 })
+        assert.deepEqual(result.result, evaluateChallenge(elapsed, running.targetSeconds))
+      }
+      const stopped = pressPrimary(running, 205340)
+      assert.equal(stopped.result?.actualSecondsText, '205.34')
+      assert.equal(stopped.result?.deviationText, surface === 'card' ? '晚了 115.34 秒' : '晚了 85.34 秒')
+      assert.equal(getPrimaryLabel(stopped), '重置')
 
-    const reset = pressPrimary(stopped, 206000)
-    assert.equal(reset.phase, 'idle')
-    assert.equal(reset.targetSeconds, 10)
-    assert.equal(reset.result, null)
+      const reset = pressPrimary(stopped, 206000)
+      assert.equal(reset.phase, 'idle')
+      assert.equal(reset.targetSeconds, running.targetSeconds)
+      assert.equal(reset.result, null)
+    }
   })
 })
 
-describe('Ticket 05: 时间炸弹多人轮流暂停交接与归零爆炸', () => {
-  it('运行与暂停交接全程隐藏剩余时间，暂停冻结倒计时且支持多次接力直到归零爆炸', () => {
+describe('时间炸弹多人轮流暂停交接与归零爆炸', () => {
+  it('运行与暂停交接全程显示静态 --.--，暂停冻结倒计时且支持多次接力直到归零爆炸', () => {
     const idle = setTargetSeconds(selectMode(createInitialState('card'), 'bomb'), 10)
     const run1 = pressPrimary(idle, 1000)
     assert.equal(run1.phase, 'running')
     assert.equal(run1.isReadoutHidden, true)
     assert.equal(getPrimaryLabel(run1), '暂停')
-    assert.deepEqual(getDisplaySpec(run1), { kind: 'hidden' })
+    assert.deepEqual(getDisplaySpec(run1), { kind: 'dash', text: HIDDEN_DASH_TEXT })
 
-    // 倒计时未归零前 tick 返回同一引用（0 重绘）
     assert.equal(tick(run1, 4500), run1)
 
-    // 第一位在用掉 3.5 秒后暂停交接
     const paused1 = pressPrimary(run1, 4500)
     assert.equal(paused1.phase, 'paused')
     assert.equal(paused1.isReadoutHidden, true)
     assert.equal(getPrimaryLabel(paused1), '继续')
+    assert.deepEqual(getDisplaySpec(paused1), { kind: 'dash', text: HIDDEN_DASH_TEXT })
     assert.equal(getRemainingBombMs(paused1, 99999), 6500)
 
-    // 暂停 20 秒不减少剩余时间，第二位点击继续
     const run2 = pressPrimary(paused1, 24500)
     assert.equal(run2.phase, 'running')
     assert.equal(getRemainingBombMs(run2, 24500), 6500)
 
-    // 再过 6.499 秒尚未爆炸
     assert.equal(tick(run2, 30999), run2)
 
-    // 到达 6.500 秒归零瞬间爆炸并触发短促闪红
     const exploded = tick(run2, 31000)
     assert.equal(exploded.phase, 'exploded')
     assert.equal(exploded.isExplosionFlashing, true)
     assert.equal(getPrimaryLabel(exploded), '重置')
     assert.deepEqual(getDisplaySpec(exploded), { kind: 'exploded', text: '00.00' })
 
-    // 归零后到达的旧「暂停」点击（expectedPhase='running'）不会跳过出局态
     assert.equal(pressPrimary(exploded, 31000, 'running'), exploded)
 
-    // 闪红窗口内保持红闪，到期后自动恢复常规外壳但保留出局态
     assert.equal(tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS - 1), exploded)
     const settled = tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS)
     assert.equal(settled.phase, 'exploded')
     assert.equal(settled.isExplosionFlashing, false)
     assert.equal(tick(settled, 35000), settled)
 
-    // 看到「重置」后点击主键（expectedPhase='exploded'）正常回到待开局态
     const reset = pressPrimary(settled, 32000, 'exploded')
     assert.equal(reset.phase, 'idle')
     assert.equal(reset.isExplosionFlashing, false)
     assert.equal(reset.mode, 'bomb')
     assert.equal(reset.targetSeconds, 10)
+  })
+})
+
+describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () => {
+  it('result 与 exploded 阶段点击另一模式直接切到目标模式 idle 并保留 targetSeconds', () => {
+    const runningChallenge = pressPrimary(setTargetSeconds(createInitialState('card'), 20), 1000)
+    const result = pressPrimary(runningChallenge, 11000)
+    assert.equal(result.phase, 'result')
+
+    const switchedFromResult = selectMode(result, 'bomb')
+    assert.equal(switchedFromResult.mode, 'bomb')
+    assert.equal(switchedFromResult.phase, 'idle')
+    assert.equal(switchedFromResult.targetSeconds, 20)
+    assert.equal(switchedFromResult.pendingSwitchMode, null)
+    assert.equal(switchedFromResult.result, null)
+
+    const runningBomb = pressPrimary(switchedFromResult, 2000)
+    const exploded = tick(runningBomb, 22000)
+    assert.equal(exploded.phase, 'exploded')
+
+    const switchedFromExploded = selectMode(exploded, 'challenge')
+    assert.equal(switchedFromExploded.mode, 'challenge')
+    assert.equal(switchedFromExploded.phase, 'idle')
+    assert.equal(switchedFromExploded.targetSeconds, 20)
+    assert.equal(switchedFromExploded.isExplosionFlashing, false)
+    assert.equal(switchedFromExploded.pendingSwitchMode, null)
+  })
+
+  it('running 与 paused 阶段点击另一模式弹出二次确认且不暂停后台计时，取消恢复、确认重置', () => {
+    const idle = setTargetSeconds(createInitialState('card'), 15)
+    const running = pressPrimary(idle, 1000)
+
+    const prompting = selectMode(running, 'bomb')
+    assert.equal(prompting.mode, 'challenge')
+    assert.equal(prompting.phase, 'running')
+    assert.equal(prompting.pendingSwitchMode, 'bomb')
+    assert.equal(prompting.startedAtMs, 1000)
+    // 弹窗开启期间主按钮被屏蔽
+    assert.equal(pressPrimary(prompting, 5000), prompting)
+
+    const canceled = cancelModeSwitch(prompting)
+    assert.equal(canceled.pendingSwitchMode, null)
+    assert.equal(canceled.phase, 'running')
+    assert.equal(canceled.startedAtMs, 1000)
+
+    const confirmed = confirmModeSwitch(prompting)
+    assert.equal(confirmed.mode, 'bomb')
+    assert.equal(confirmed.phase, 'idle')
+    assert.equal(confirmed.targetSeconds, 15)
+    assert.equal(confirmed.pendingSwitchMode, null)
+
+    // 时间炸弹暂停态打开确认框并确认切换
+    const bombPaused = pressPrimary(pressPrimary(confirmed, 2000), 5000)
+    assert.equal(bombPaused.phase, 'paused')
+    const bombPrompting = selectMode(bombPaused, 'challenge')
+    assert.equal(bombPrompting.pendingSwitchMode, 'challenge')
+    assert.equal(bombPrompting.accumulatedMs, 3000)
+    const bombConfirmed = confirmModeSwitch(bombPrompting)
+    assert.equal(bombConfirmed.mode, 'challenge')
+    assert.equal(bombConfirmed.phase, 'idle')
+    assert.equal(bombConfirmed.targetSeconds, 15)
+  })
+
+  it('时间炸弹打开确认框期间后台倒计时归零，自动关闭确认框并进入爆炸态', () => {
+    const bombIdle = setTargetSeconds(selectMode(createInitialState('card'), 'bomb'), 10)
+    const bombRun = pressPrimary(bombIdle, 1000)
+    const prompting = selectMode(bombRun, 'challenge')
+    assert.equal(prompting.pendingSwitchMode, 'challenge')
+
+    const exploded = tick(prompting, 11000)
+    assert.equal(exploded.phase, 'exploded')
+    assert.equal(exploded.pendingSwitchMode, null)
+    assert.equal(exploded.isExplosionFlashing, true)
   })
 })

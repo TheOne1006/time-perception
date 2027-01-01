@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
+  cancelModeSwitch,
+  computeChallengeReadoutAlpha,
+  confirmModeSwitch,
   createInitialState,
   getTimerDeadlineMs,
   pressPrimary,
+  quantizeReadoutAlpha,
   selectMode,
   setTargetSeconds,
+  shouldEmitLiveReadout,
   tick,
   type GameState,
 } from './game'
@@ -19,6 +24,10 @@ export interface TouchPointLike {
   readonly pageY?: number
 }
 
+export interface GameControllerOptions {
+  readonly onLiveReadout?: (displayMs: number, alpha: number) => void
+}
+
 function readPoint(point?: TouchPointLike): { x: number; y: number } | null {
   if (!point) return null
   const x = point.clientX ?? point.pageX
@@ -27,18 +36,29 @@ function readPoint(point?: TouchPointLike): { x: number; y: number } | null {
   return { x, y }
 }
 
-export function useGameController(surface: Surface) {
+export function useGameController(surface: Surface, options?: GameControllerOptions) {
   const [state, setState] = useState<GameState>(() => createInitialState(surface))
   const dragOrigin = useRef<{ x: number; y: number; baseSeconds: number; lockedAxis: 'none' | 'x' | 'y' } | null>(null)
+  const onLiveReadoutRef = useRef(options?.onLiveReadout)
+  onLiveReadoutRef.current = options?.onLiveReadout
 
   const handleAction = useCallback(
     (action: HitAction) => {
       const now = Date.now()
       const renderedPhase = state.phase
       setState(current => {
+        // 宿主可能先派发点击再唤醒到期定时器。到点后不能通过确认框跳过爆炸。
+        if (current.mode === 'bomb' && current.phase === 'running') {
+          const atClick = tick(current, now)
+          if (atClick.phase === 'exploded') return atClick
+        }
         switch (action.type) {
           case 'mode':
             return selectMode(current, action.mode)
+          case 'cancel-mode-switch':
+            return cancelModeSwitch(current)
+          case 'confirm-mode-switch':
+            return confirmModeSwitch(current)
           case 'adjust':
             return adjustTargetSeconds(current, action.delta)
           case 'preset':
@@ -91,7 +111,12 @@ export function useGameController(surface: Surface) {
     dragOrigin.current = null
     const defaultSeconds = SURFACE_CONFIG[surface].defaultSeconds
     setState(current => {
-      if (current.phase === 'idle' && current.mode === 'challenge' && current.targetSeconds === defaultSeconds) {
+      if (
+        current.phase === 'idle' &&
+        current.mode === 'challenge' &&
+        current.targetSeconds === defaultSeconds &&
+        current.pendingSwitchMode === null
+      ) {
         return current
       }
       return createInitialState(surface)
@@ -99,24 +124,39 @@ export function useGameController(surface: Surface) {
   }, [surface])
 
   const deadlineMs = getTimerDeadlineMs(state)
-  const challenge = state.mode === 'challenge'
-  useEffect(() => {
+  const refreshDigits = state.mode === 'challenge' && state.pendingSwitchMode === null
+  const startedAtMs = state.startedAtMs
+  // 在取消遮罩后的首帧前同步当前时间，避免先露出开窗前的旧读数。
+  useLayoutEffect(() => {
     if (deadlineMs === null) return
 
     let timeout: ReturnType<typeof setTimeout>
+    let lastLiveMs = -1
+    let lastLiveAlpha = -1
     const update = () => {
       const nowMs = Date.now()
       const remainingMs = deadlineMs - nowMs
       if (remainingMs > 0) {
-        // 计时挑战最后一帧只等到隐藏时刻。时间炸弹提前唤醒时只补等剩余时间。
-        timeout = setTimeout(update, challenge ? Math.min(33, remainingMs) : remainingMs)
-        if (!challenge) return
+        // 计时挑战前 3 秒实时读数旁路 React 根组件，直接驱动数字窗局部刷新；弹窗和时间炸弹只等截止时间。
+        timeout = setTimeout(update, refreshDigits ? Math.min(33, remainingMs) : remainingMs)
+        if (!refreshDigits) return
+        if (startedAtMs !== null) {
+          const segMs = Math.max(0, nowMs - startedAtMs)
+          const quantizedMs = Math.floor(segMs / 10) * 10
+          const quantizedAlpha = quantizeReadoutAlpha(computeChallengeReadoutAlpha(segMs))
+          if (shouldEmitLiveReadout(lastLiveMs, lastLiveAlpha, quantizedMs, quantizedAlpha)) {
+            lastLiveMs = quantizedMs
+            lastLiveAlpha = quantizedAlpha
+            onLiveReadoutRef.current?.(quantizedMs, quantizedAlpha)
+          }
+        }
+        return
       }
       setState(current => tick(current, nowMs))
     }
     update()
     return () => clearTimeout(timeout)
-  }, [deadlineMs, challenge])
+  }, [deadlineMs, refreshDigits, startedAtMs])
 
   return {
     state,

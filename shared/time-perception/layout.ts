@@ -14,12 +14,28 @@ export interface LayoutBox {
   readonly start: RowBox
 }
 
+export interface SwitchModalLayout {
+  readonly cardX: number
+  readonly cardY: number
+  readonly cardW: number
+  readonly cardH: number
+  readonly titleY: number
+  readonly bodyY: number
+  readonly cancelX: number
+  readonly confirmX: number
+  readonly btnY: number
+  readonly btnW: number
+  readonly btnH: number
+}
+
 export type HitAction =
   | { readonly type: 'mode'; readonly mode: GameMode }
   | { readonly type: 'adjust'; readonly delta: -1 | 1 }
   | { readonly type: 'dial' }
   | { readonly type: 'preset'; readonly seconds: number }
   | { readonly type: 'primary'; readonly expectedPhase?: GamePhase }
+  | { readonly type: 'cancel-mode-switch' }
+  | { readonly type: 'confirm-mode-switch' }
 
 export interface HitZone {
   readonly id: string
@@ -33,7 +49,8 @@ export interface HitZone {
   }
 }
 
-// 以 750 为横向坐标基准，纵向空间按容器宽高比平滑插值适配小卡（343×300）与大卡（370×442）。
+// 以 750 为横向坐标基准，纵向空间按容器实际宽高比平滑插值适配小卡与大卡。
+// 卡面已按整高卡槽扣除遮挡，画布与覆盖层按同一净宽等比绘制。
 export function computeLayout(width: number, height: number): LayoutBox {
   const safeWidth = Math.max(1, width)
   const safeHeight = Math.max(1, height)
@@ -56,28 +73,72 @@ export function computeLayout(width: number, height: number): LayoutBox {
   }
 }
 
-export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: string, surface: Surface): HitZone[] {
-  const { mode, dial, preset, start, h } = box
+export function getScreenPlate(box: LayoutBox) {
+  return { x: 63, y: box.screen.y + 16, width: 624, height: Math.max(1, box.screen.height - 32) }
+}
+
+export function percentRect(box: LayoutBox, x: number, y: number, width: number, height: number) {
+  return {
+    left: `${(100 * x) / 750}%`,
+    width: `${(100 * width) / 750}%`,
+    top: `${(100 * y) / box.h}%`,
+    height: `${(100 * height) / box.h}%`,
+  }
+}
+
+export function getSwitchModalLayout(box: { readonly h: number }): SwitchModalLayout {
+  const cardW = Math.min(620, Math.round(750 * 0.84))
+  const cardH = Math.min(340, Math.max(260, Math.round(box.h * 0.44)))
+  const cardX = Math.round((750 - cardW) / 2)
+  const cardY = Math.round((box.h - cardH) / 2)
+  const padX = 36
+  const padBottom = 32
+  const btnH = 84
+  const btnGap = 24
+  const btnW = Math.round((cardW - padX * 2 - btnGap) / 2)
+  const cancelX = cardX + padX
+  const confirmX = cancelX + btnW + btnGap
+  const btnY = cardY + cardH - padBottom - btnH
+  const titleY = cardY + Math.round((btnY - cardY) * 0.36)
+  const bodyY = cardY + Math.round((btnY - cardY) * 0.68)
+  return { cardX, cardY, cardW, cardH, titleY, bodyY, cancelX, confirmX, btnY, btnW, btnH }
+}
+
+export function getHitZones(
+  box: LayoutBox,
+  phase: GamePhase,
+  primaryLabel: string,
+  surface: Surface,
+  pendingSwitchMode: GameMode | null = null,
+): HitZone[] {
+  const { mode, dial, preset, start } = box
   const makeZone = (id: string, label: string, x: number, w: number, row: RowBox, action: HitAction): HitZone => ({
     id,
     label,
     action,
-    style: {
-      left: `${x / 7.5}%`,
-      width: `${w / 7.5}%`,
-      top: `${(100 * row.y) / h}%`,
-      height: `${(100 * row.height) / h}%`,
-    },
+    style: percentRect(box, x, row.y, w, row.height),
   })
 
+  if (pendingSwitchMode !== null) {
+    const modal = getSwitchModalLayout(box)
+    const btnRow: RowBox = { y: modal.btnY, height: modal.btnH }
+    return [
+      makeZone('modal-cancel', '继续当前', modal.cancelX, modal.btnW, btnRow, { type: 'cancel-mode-switch' }),
+      makeZone('modal-confirm', '确认切换', modal.confirmX, modal.btnW, btnRow, { type: 'confirm-mode-switch' }),
+    ]
+  }
+
+  const modeChallengeZone = makeZone('mode-challenge', '计时挑战', 40, 335, mode, { type: 'mode', mode: 'challenge' })
+  const modeBombZone = makeZone('mode-bomb', '时间炸弹', 375, 335, mode, { type: 'mode', mode: 'bomb' })
   const primaryZone = makeZone('primary', primaryLabel, 56, 638, start, { type: 'primary', expectedPhase: phase })
+
   if (phase !== 'idle') {
-    return [primaryZone]
+    return [modeChallengeZone, modeBombZone, primaryZone]
   }
 
   return [
-    makeZone('mode-challenge', '计时挑战', 40, 335, mode, { type: 'mode', mode: 'challenge' }),
-    makeZone('mode-bomb', '时间炸弹', 375, 335, mode, { type: 'mode', mode: 'bomb' }),
+    modeChallengeZone,
+    modeBombZone,
     makeZone('dial-minus', '减少一秒', 24, 123, dial, { type: 'adjust', delta: -1 }),
     // 个人页作品卡面只支持点按，滑动手势留给宿主。
     ...(surface === 'landing' ? [makeZone('dial-track', '滑动调秒', 150, 450, dial, { type: 'dial' })] : []),
