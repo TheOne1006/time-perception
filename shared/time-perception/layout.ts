@@ -88,7 +88,9 @@ export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: stri
   ]
 }
 
-export function computeDialStepDelta(deltaX: number, deltaY: number, pxPerSecond = 12): number {
+export const DIAL_PX_PER_SECOND = 12
+
+export function computeDialStepDelta(deltaX: number, deltaY: number, pxPerSecond = DIAL_PX_PER_SECOND): number {
   if (Math.abs(deltaY) > Math.abs(deltaX)) return 0
   if (pxPerSecond <= 0) return 0
   return Math.trunc(deltaX / pxPerSecond)

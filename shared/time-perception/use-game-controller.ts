@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CHALLENGE_VISIBLE_THRESHOLD_SECONDS, type Surface } from './config'
+import { CHALLENGE_VISIBLE_THRESHOLD_SECONDS, SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
   createInitialState,
@@ -10,7 +10,7 @@ import {
   tick,
   type GameState,
 } from './game'
-import { computeDialStepDelta, type HitAction } from './layout'
+import { computeDialStepDelta, DIAL_PX_PER_SECOND, type HitAction } from './layout'
 
 export interface TouchPointLike {
   readonly clientX?: number
@@ -73,7 +73,7 @@ export function useGameController(surface: Surface) {
     }
     if (origin.lockedAxis !== 'x') return
 
-    const stepDelta = computeDialStepDelta(dx, dy, 12)
+    const stepDelta = computeDialStepDelta(dx, dy, DIAL_PX_PER_SECOND)
     const nextSeconds = origin.baseSeconds + stepDelta
     setState(current => setTargetSeconds(current, nextSeconds))
   }, [])
@@ -84,8 +84,9 @@ export function useGameController(surface: Surface) {
 
   const resetToInitial = useCallback(() => {
     dragOrigin.current = null
+    const defaultSeconds = SURFACE_CONFIG[surface].defaultSeconds
     setState(current => {
-      if (current.phase === 'idle' && current.mode === 'challenge' && current.targetSeconds === 10) {
+      if (current.phase === 'idle' && current.mode === 'challenge' && current.targetSeconds === defaultSeconds) {
         return current
       }
       return createInitialState(surface)
