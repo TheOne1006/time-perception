@@ -133,6 +133,20 @@ class PreviewTest(unittest.TestCase):
             self.assertTrue(qr.with_suffix('.qr.txt').is_file())
             self.assertIn('port 10086 failed', qr.with_suffix('.txt').read_text())
 
+    def test_sandbox_wakeup_lockfile_drift_allowed_while_source_edits_blocked(self):
+        pr1 = {'src/file': b'pr1', 'opencard/pnpm-lock.yaml': b'lock-v1'}
+        preview.stage(self.root, self.base, pr1, 'rev1')
+        # Simulate Douyin container supervisor mutating opencard/pnpm-lock.yaml after push
+        (self.root / 'opencard/pnpm-lock.yaml').write_bytes(b'lock-mutated-by-sandbox')
+        pr2 = {'src/file': b'pr2', 'opencard/pnpm-lock.yaml': b'lock-v1'}
+        preview.stage(self.root, self.base, pr2, 'rev2')
+        self.assertEqual((self.root / 'src/file').read_bytes(), b'pr2')
+        self.assertEqual((self.root / 'opencard/pnpm-lock.yaml').read_bytes(), b'lock-v1')
+        # Manual source edits must still be blocked
+        (self.root / 'src/file').write_bytes(b'manual-edit')
+        with self.assertRaisesRegex(ValueError, 'Sandbox changed outside CI'):
+            preview.stage(self.root, self.base, pr2, 'rev3')
+
 
 if __name__ == '__main__':
     unittest.main()
