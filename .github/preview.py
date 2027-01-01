@@ -42,8 +42,13 @@ def snapshot(revision):
     return files
 
 
-def fingerprint(files):
-    hashes = {key: hashlib.sha256(value).hexdigest() for key, value in files.items()}
+def non_lock(files):
+    return {key: value for key, value in files.items() if Path(key).name != 'pnpm-lock.yaml'}
+
+
+def fingerprint(files, ignore_locks=True):
+    items = non_lock(files) if ignore_locks else files
+    hashes = {key: hashlib.sha256(value).hexdigest() for key, value in items.items()}
     return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
 
 
@@ -56,9 +61,13 @@ def stage(root, base, target, revision):
     if current == target:
         return False
     marker = root / MARKER
-    if current != base and (not marker.exists() or
-                            json.loads(marker.read_text())['digest'] != fingerprint(current)):
-        raise ValueError('Sandbox changed outside CI. Reconcile the changes before retrying.')
+    if non_lock(current) != non_lock(base):
+        if not marker.exists():
+            raise ValueError('Sandbox changed outside CI. Reconcile the changes before retrying.')
+        saved = json.loads(marker.read_text()).get('digest')
+        with_base_locks = {**current, **{k: v for k, v in base.items() if Path(k).name == 'pnpm-lock.yaml'}}
+        if saved not in (fingerprint(current), fingerprint(with_base_locks, ignore_locks=False)):
+            raise ValueError('Sandbox changed outside CI. Reconcile the changes before retrying.')
     changed = {name for name in current.keys() | target.keys() if current.get(name) != target.get(name)}
     for name in current.keys() - target.keys():
         (root / name).unlink()
@@ -66,8 +75,10 @@ def stage(root, base, target, revision):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(target[name])
     marker.write_text(json.dumps(dict(revision=revision, digest=fingerprint(target))) + '\n')
-    return any(Path(name).name in ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml')
-               or name.startswith('patches/') for name in changed)
+    return any(Path(name).name in ('package.json', 'pnpm-workspace.yaml')
+               or name.startswith('patches/')
+               or (Path(name).name == 'pnpm-lock.yaml' and target.get(name) != base.get(name))
+               for name in changed)
 
 
 def cli(root, *args):
