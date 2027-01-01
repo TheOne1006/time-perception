@@ -6,14 +6,7 @@ import { useGameController } from '../../../../shared/time-perception/use-game-c
 import './index.css'
 
 export default function IndexPage() {
-  const {
-    state,
-    handleAction,
-    handleDialTouchStart,
-    handleDialTouchMove,
-    handleDialTouchEnd,
-    resetToInitial,
-  } = useGameController('card')
+  const { state, handleAction, resetToInitial } = useGameController('card')
 
   const [taro, setTaro] = useState<openCardTaro>()
   const [ready, setReady] = useState(false)
@@ -104,28 +97,9 @@ export default function IndexPage() {
       <View className="widget-body widget-adaptive" __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
         {failed && <Text className="mecha-error">画面加载失败，请重新打开</Text>}
-        {hitZones.map(({ id, label, style, action }) =>
-          action.type === 'dial' ? (
-            <View
-              key={id}
-              className="mecha-key"
-              ariaLabel={label}
-              style={style}
-              onTouchStart={event => handleDialTouchStart(event.touches?.[0])}
-              onTouchMove={event => handleDialTouchMove(event.touches?.[0])}
-              onTouchEnd={handleDialTouchEnd}
-              onTouchCancel={handleDialTouchEnd}
-            />
-          ) : (
-            <View
-              key={id}
-              className="mecha-key"
-              ariaLabel={label}
-              style={style}
-              onClick={() => handleAction(action)}
-            />
-          ),
-        )}
+        {hitZones.map(({ id, label, style, action }) => (
+          <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
+        ))}
       </View>
     </View>
   )

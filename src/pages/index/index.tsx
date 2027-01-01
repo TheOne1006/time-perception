@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Canvas, Text, View } from '@tarojs/components'
+import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
 import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
@@ -84,8 +84,8 @@ export default function Index() {
                 ariaLabel={label}
                 style={style}
                 className="absolute z-10"
-                onTouchStart={event => handleDialTouchStart(event.touches?.[0])}
-                onTouchMove={event => handleDialTouchMove(event.touches?.[0])}
+                onTouchStart={(event: ITouchEvent) => handleDialTouchStart(event.touches?.[0])}
+                onTouchMove={(event: ITouchEvent) => handleDialTouchMove(event.touches?.[0])}
                 onTouchEnd={handleDialTouchEnd}
                 onTouchCancel={handleDialTouchEnd}
               />

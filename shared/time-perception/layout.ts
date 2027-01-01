@@ -1,4 +1,4 @@
-import { PRESET_SECONDS, type GameMode, type GamePhase } from './config'
+import { PRESET_SECONDS, type GameMode, type GamePhase, type Surface } from './config'
 
 export interface RowBox {
   readonly y: number
@@ -56,7 +56,7 @@ export function computeLayout(width: number, height: number): LayoutBox {
   }
 }
 
-export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: string): HitZone[] {
+export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: string, surface: Surface): HitZone[] {
   const { mode, dial, preset, start, h } = box
   const makeZone = (id: string, label: string, x: number, w: number, row: RowBox, action: HitAction): HitZone => ({
     id,
@@ -79,7 +79,8 @@ export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: stri
     makeZone('mode-challenge', '计时挑战', 40, 335, mode, { type: 'mode', mode: 'challenge' }),
     makeZone('mode-bomb', '时间炸弹', 375, 335, mode, { type: 'mode', mode: 'bomb' }),
     makeZone('dial-minus', '减少一秒', 24, 123, dial, { type: 'adjust', delta: -1 }),
-    makeZone('dial-track', '滑动调秒', 150, 450, dial, { type: 'dial' }),
+    // 个人页作品卡面只支持点按，滑动手势留给宿主。
+    ...(surface === 'landing' ? [makeZone('dial-track', '滑动调秒', 150, 450, dial, { type: 'dial' })] : []),
     makeZone('dial-plus', '增加一秒', 603, 123, dial, { type: 'adjust', delta: 1 }),
     ...PRESET_SECONDS.map((seconds, index) =>
       makeZone(`preset-${seconds}`, `${seconds}秒`, 35 + index * 136, 136, preset, { type: 'preset', seconds }),
@@ -88,10 +89,13 @@ export function getHitZones(box: LayoutBox, phase: GamePhase, primaryLabel: stri
   ]
 }
 
-export const DIAL_PX_PER_SECOND = 12
+const DIAL_PX_PER_SECOND = 12
 
-export function computeDialStepDelta(deltaX: number, deltaY: number, pxPerSecond = DIAL_PX_PER_SECOND): number {
-  if (Math.abs(deltaY) > Math.abs(deltaX)) return 0
-  if (pxPerSecond <= 0) return 0
-  return Math.trunc(deltaX / pxPerSecond)
+export function isHorizontalDialGesture(deltaX: number, deltaY: number): boolean {
+  return Math.abs(deltaX) >= Math.abs(deltaY) * 1.5
+}
+
+export function computeDialStepDelta(deltaX: number, deltaY: number): number {
+  if (!isHorizontalDialGesture(deltaX, deltaY)) return 0
+  return Math.trunc(deltaX / DIAL_PX_PER_SECOND)
 }

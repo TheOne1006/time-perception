@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CHALLENGE_VISIBLE_THRESHOLD_SECONDS, SURFACE_CONFIG, type Surface } from './config'
+import { CHALLENGE_VISIBLE_WINDOW_MS, SURFACE_CONFIG, type Surface } from './config'
 import {
   adjustTargetSeconds,
   createInitialState,
-  getRemainingBombMs,
   pressPrimary,
   selectMode,
   setTargetSeconds,
   tick,
   type GameState,
 } from './game'
-import { computeDialStepDelta, DIAL_PX_PER_SECOND, type HitAction } from './layout'
+import { computeDialStepDelta, isHorizontalDialGesture, type HitAction } from './layout'
 
 export interface TouchPointLike {
   readonly clientX?: number
@@ -67,13 +66,14 @@ export function useGameController(surface: Surface) {
     const dx = pos.x - origin.x
     const dy = pos.y - origin.y
 
+    const horizontal = isHorizontalDialGesture(dx, dy)
     if (origin.lockedAxis === 'none') {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
-      origin.lockedAxis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y'
+      origin.lockedAxis = horizontal ? 'x' : 'y'
     }
-    if (origin.lockedAxis !== 'x') return
+    if (origin.lockedAxis !== 'x' || !horizontal) return
 
-    const stepDelta = computeDialStepDelta(dx, dy, DIAL_PX_PER_SECOND)
+    const stepDelta = computeDialStepDelta(dx, dy)
     const nextSeconds = origin.baseSeconds + stepDelta
     setState(current => setTargetSeconds(current, nextSeconds))
   }, [])
@@ -93,30 +93,27 @@ export function useGameController(surface: Surface) {
     })
   }, [surface])
 
-  // 计时调度：零持续帧循环
-  // 1) 计时挑战且目标 > 6s 且未隐藏：仅在前 3 秒以 ~33ms 局部刷新数字窗，隐藏后立即清除定时器；
-  // 2) 计时挑战且目标 <= 6s：零定时器；
-  // 3) 时间炸弹运行中：仅挂单个精确 setTimeout 到归零时刻，零轮询。
+  const { phase, mode, startedAtMs, isReadoutHidden, targetSeconds, accumulatedMs } = state
   useEffect(() => {
-    if (state.phase !== 'running') return
+    if (phase !== 'running' || startedAtMs === null) return
+    const challenge = mode === 'challenge'
+    if (challenge && isReadoutHidden) return
 
-    if (state.mode === 'challenge') {
-      if (state.targetSeconds <= CHALLENGE_VISIBLE_THRESHOLD_SECONDS || state.isReadoutHidden) {
-        return
+    const deadlineMs = startedAtMs + (challenge ? CHALLENGE_VISIBLE_WINDOW_MS : targetSeconds * 1000 - accumulatedMs)
+    let timeout: ReturnType<typeof setTimeout>
+    function update() {
+      const nowMs = Date.now()
+      const remainingMs = deadlineMs - nowMs
+      if (remainingMs > 0) {
+        // 计时挑战最后一帧只等到隐藏时刻。时间炸弹提前唤醒时只补等剩余时间。
+        timeout = setTimeout(update, challenge ? Math.min(33, remainingMs) : remainingMs)
+        if (!challenge) return
       }
-      const interval = setInterval(() => {
-        setState(current => tick(current, Date.now()))
-      }, 33)
-      return () => clearInterval(interval)
+      setState(current => tick(current, nowMs))
     }
-
-    const remaining = getRemainingBombMs(state, Date.now())
-    if (remaining === null) return
-    const timeout = setTimeout(() => {
-      setState(current => tick(current, Date.now()))
-    }, remaining)
+    update()
     return () => clearTimeout(timeout)
-  }, [state.phase, state.mode, state.targetSeconds, state.isReadoutHidden, state.startedAtMs, state.accumulatedMs])
+  }, [phase, mode, startedAtMs, isReadoutHidden, targetSeconds, accumulatedMs])
 
   return {
     state,

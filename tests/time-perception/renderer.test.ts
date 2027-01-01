@@ -71,7 +71,7 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
       const renderer = createPanelRenderer(canvas)
       const idle = createInitialState('card')
       const idleZones = renderer.getHitZones(idle)
-      assert.equal(idleZones.length, 11) // 2 mode + 3 dial(-/track/+) + 5 presets + 1 primary
+      assert.equal(idleZones.length, 10) // 2 个模式、加减、5 档预设、主键
       for (const zone of idleZones) {
         const left = parseFloat(zone.style.left)
         const width = parseFloat(zone.style.width)
@@ -86,6 +86,16 @@ describe('Canvas 2D 渲染接缝与性能重绘契约', () => {
       assert.equal(runZones.length, 1)
       assert.equal(runZones[0].id, 'primary')
     }
+  })
+
+  it('个人页作品卡面只提供点按热区，落地页额外支持横滑调秒', () => {
+    const { canvas } = createMockCanvas(343, 436)
+    const renderer = createPanelRenderer(canvas)
+    const card = renderer.getHitZones(createInitialState('card'))
+    const landing = renderer.getHitZones(createInitialState('landing'))
+    assert.ok(card.every(zone => zone.action.type !== 'dial'))
+    assert.equal(landing.filter(zone => zone.action.type === 'dial').length, 1)
+    assert.deepEqual(landing.filter(zone => zone.action.type !== 'dial'), card)
   })
 
   it('同值重复操作返回 none（0 重绘），计时挑战前 3 秒仅触发 display 局部重绘，隐藏后与时间炸弹 0 实时重绘', () => {

@@ -70,11 +70,18 @@ describe('Ticket 03: 待开局配置、边界钳制、窄百位与同值幂等',
     assert.deepEqual(getDisplaySpec(back99), { kind: 'digits', text: '99.00', narrowHundreds: false })
   })
 
-  it('横向滑动按整秒步进，纵向滑动（信息流上下滑）返回 0 不触发调秒', () => {
-    assert.equal(computeDialStepDelta(36, 4, 12), 3)
-    assert.equal(computeDialStepDelta(-25, 10, 12), -2)
-    assert.equal(computeDialStepDelta(15, 40, 12), 0)
-    assert.equal(computeDialStepDelta(-10, -30, 12), 0)
+  it('落地页横向滑动按整秒步进，纵向滑动不触发调秒', () => {
+    assert.equal(computeDialStepDelta(36, 4), 3)
+    assert.equal(computeDialStepDelta(-25, 10), -2)
+    assert.equal(computeDialStepDelta(15, 40), 0)
+    assert.equal(computeDialStepDelta(-10, -30), 0)
+  })
+
+  it('45° 斜滑不调秒，横向位移至少为纵向的 1.5 倍才调秒', () => {
+    assert.equal(computeDialStepDelta(24, 24), 0)
+    assert.equal(computeDialStepDelta(-24, -17), 0)
+    assert.equal(computeDialStepDelta(24, -16), 2)
+    assert.equal(computeDialStepDelta(-24, 16), -2)
   })
 })
 

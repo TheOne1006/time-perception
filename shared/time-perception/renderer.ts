@@ -397,7 +397,7 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   return {
     box,
     getHitZones(state: GameState) {
-      return getHitZones(box, state.phase, getPrimaryLabel(state))
+      return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface)
     },
     render(state: GameState): RenderKind {
       if (lastState === state) return 'none'
