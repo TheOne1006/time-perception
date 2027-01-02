@@ -12,6 +12,7 @@ import {
   LedScreenOverlay,
   type LedScreenHandle,
 } from '../../../../shared/LedScreenOverlay'
+import { RulesModal } from '../../../../shared/RulesModal'
 import { SwitchModeModal } from '../../../../shared/SwitchModeModal'
 import { useGameController } from '../../../../shared/use-game-controller'
 import { cardContentLayout } from './safe-area'
@@ -194,6 +195,13 @@ export default function IndexPage() {
             targetMode={state.pendingSwitchMode}
           />
         ) : null}
+        {panel && state.rulesModalMode !== null ? (
+          <RulesModal
+            box={panel.renderer.box}
+            width={panel.canvas.width}
+            activeMode={state.rulesModalMode}
+          />
+        ) : null}
         {failed ? <Text className="mecha-error">画面加载失败，请重新打开</Text> : null}
         {hitZones.map(({ id, label, style, action }) => (
           <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
@@ -203,7 +211,7 @@ export default function IndexPage() {
         <View
           className="landing-entry"
           ariaLabel="进入完整表盘"
-          onClick={interactive && state.pendingSwitchMode === null ? handleOpenLanding : undefined}
+          onClick={interactive && state.pendingSwitchMode === null && state.rulesModalMode === null ? handleOpenLanding : undefined}
         >
           <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
         </View>

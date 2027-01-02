@@ -103,7 +103,7 @@ export const LedScreenOverlay = forwardRef<LedScreenHandle, LedScreenOverlayProp
     const [live, setLive] = useState<LiveReadoutSample | null>(null)
     const startedAtMs = state.mode === 'challenge' && state.phase === 'running' && !state.isReadoutHidden
       ? state.startedAtMs : null
-    const covered = state.pendingSwitchMode !== null
+    const covered = state.pendingSwitchMode !== null || state.rulesModalMode !== null
     useImperativeHandle(ref, () => ({
       updateLiveReadout(displayMs: number, alpha = 1) {
         if (startedAtMs === null || covered) return

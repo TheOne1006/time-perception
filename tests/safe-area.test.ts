@@ -49,12 +49,14 @@ for (const [width, height] of [[343, 300], [370, 442]]) {
         assert.ok(Math.abs(contentWidth / 750 - panelHeight / box.h) < 1e-9)
         for (const phase of ['idle', 'running', 'paused', 'result', 'exploded'] as const) {
           for (const modal of [null, 'bomb'] as const) {
-            const zones = getHitZones(box, phase, '停止', 'card', modal)
-            assert.ok(zones.length > 0)
-            for (const { id, style } of zones) {
-              const end = origin + contentWidth * (parseFloat(style.left) + parseFloat(style.width)) / 100
-              assert.ok(end <= limit + 0.01, id)
-              assert.ok(contentWidth * parseFloat(style.width) / 100 >= 44, id)
+            for (const rulesModal of [null, 'challenge'] as const) {
+              const zones = getHitZones(box, phase, '停止', 'card', modal, rulesModal)
+              assert.ok(zones.length > 0)
+              for (const { id, style } of zones) {
+                const end = origin + contentWidth * (parseFloat(style.left) + parseFloat(style.width)) / 100
+                assert.ok(end <= limit + 0.01, id)
+                assert.ok(contentWidth * parseFloat(style.width) / 100 >= 44, id)
+              }
             }
           }
         }

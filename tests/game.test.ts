@@ -6,6 +6,7 @@ import {
   SURFACE_CONFIG,
   adjustTargetSeconds,
   cancelModeSwitch,
+  closeRules,
   computeChallengeReadoutAlpha,
   computeDialStepDelta,
   confirmModeSwitch,
@@ -14,9 +15,11 @@ import {
   getDisplaySpec,
   getPrimaryLabel,
   getRemainingBombMs,
+  openRules,
   pressPrimary,
   quantizeReadoutAlpha,
   selectMode,
+  selectRulesMode,
   setTargetSeconds,
   shouldEmitLiveReadout,
   tick,
@@ -302,5 +305,44 @@ describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () =>
     const exploded = tick(prompting, 11000)
     assert.equal(exploded.phase, 'exploded')
     assert.equal(exploded.pendingSwitchMode, null)
+  })
+
+  it('规则弹层全阶段可打开，弹层切签不影响实际模式与对局计时，时间炸弹归零自动关窗爆炸', () => {
+    const idle = setTargetSeconds(createInitialState('card'), 15)
+    assert.equal(idle.rulesModalMode, null)
+    const openedIdle = openRules(idle)
+    assert.equal(openedIdle.rulesModalMode, 'challenge')
+    assert.equal(openRules(openedIdle), openedIdle)
+    const tabSwitched = selectRulesMode(openedIdle, 'bomb')
+    assert.equal(tabSwitched.rulesModalMode, 'bomb')
+    assert.equal(tabSwitched.mode, 'challenge')
+    assert.equal(tabSwitched.targetSeconds, 15)
+    assert.equal(pressPrimary(tabSwitched, 1000), tabSwitched)
+    const closedIdle = closeRules(tabSwitched)
+    assert.equal(closedIdle.rulesModalMode, null)
+    assert.equal(closeRules(closedIdle), closedIdle)
+
+    // 运行中打开规则并切换查看另一模式，不改变当前模式与开始时间
+    const running = pressPrimary(idle, 1000)
+    const runningRules = selectRulesMode(openRules(running), 'bomb')
+    assert.equal(runningRules.mode, 'challenge')
+    assert.equal(runningRules.phase, 'running')
+    assert.equal(runningRules.startedAtMs, 1000)
+    assert.equal(runningRules.rulesModalMode, 'bomb')
+    assert.equal(pressPrimary(runningRules, 4000), runningRules)
+    assert.equal(closeRules(runningRules).startedAtMs, 1000)
+
+    // 时间炸弹运行中查看规则且后台归零时，自动收起弹层并触发爆炸
+    const bombRun = pressPrimary(selectMode(idle, 'bomb'), 1000)
+    const bombRules = openRules(bombRun)
+    assert.equal(bombRules.rulesModalMode, 'bomb')
+    const bombExploded = tick(bombRules, 11000)
+    assert.equal(bombExploded.phase, 'exploded')
+    assert.equal(bombExploded.rulesModalMode, null)
+
+    // 暂停与已结束阶段也能查看规则
+    const bombPaused = pressPrimary(bombRun, 3000)
+    assert.equal(openRules(bombPaused).rulesModalMode, 'bomb')
+    assert.equal(openRules(bombExploded).rulesModalMode, 'bomb')
   })
 })

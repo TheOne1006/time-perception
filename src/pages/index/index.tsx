@@ -8,6 +8,7 @@ import {
   LedScreenOverlay,
   type LedScreenHandle,
 } from '../../../shared/LedScreenOverlay'
+import { RulesModal } from '../../../shared/RulesModal'
 import { SwitchModeModal } from '../../../shared/SwitchModeModal'
 import { useGameController } from '../../../shared/use-game-controller'
 
@@ -123,6 +124,13 @@ export default function Index() {
               box={panel.renderer.box}
               width={panel.canvas.width}
               targetMode={state.pendingSwitchMode}
+            />
+          ) : null}
+          {panel && state.rulesModalMode !== null ? (
+            <RulesModal
+              box={panel.renderer.box}
+              width={panel.canvas.width}
+              activeMode={state.rulesModalMode}
             />
           ) : null}
           {failed ? <Text className="absolute inset-x-0 top-1/2 text-center text-white">画面加载失败，请重新打开</Text> : null}
