@@ -5,11 +5,21 @@ import {
   type CustomNavLayout,
 } from '@/lib/custom-nav-layout'
 
+function isSameNavLayout(a: CustomNavLayout, b: CustomNavLayout) {
+  return (
+    a.paddingTop === b.paddingTop &&
+    a.paddingLeft === b.paddingLeft &&
+    a.paddingRight === b.paddingRight &&
+    a.source === b.source
+  )
+}
+
 export const useCustomNavLayout = () => {
   const [layout, setLayout] = useState<CustomNavLayout>(measureCustomNavLayout)
 
   const refresh = useCallback(() => {
-    setLayout(measureCustomNavLayout())
+    const next = measureCustomNavLayout()
+    setLayout(current => (isSameNavLayout(current, next) ? current : next))
   }, [])
 
   useReady(refresh)
