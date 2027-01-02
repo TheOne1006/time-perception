@@ -6,7 +6,8 @@ import {
 } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
-import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
+import { BombFeedback } from '../../../../shared/time-perception/BombFeedback'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
 import {
   LedScreenOverlay,
   type LedScreenHandle,
@@ -25,7 +26,7 @@ interface MeasuredPanel {
 export default function IndexPage() {
   const panelRef = useRef<MeasuredPanel | undefined>(undefined)
   const ledRef = useRef<LedScreenHandle>(null)
-  const { state, handleAction, resetToInitial } = useGameController('card', {
+  const { state, handleAction, primaryClickAt, resetToInitial } = useGameController('card', {
     onLiveReadout: (displayMs, alpha) => {
       ledRef.current?.updateLiveReadout(displayMs, alpha)
     },
@@ -52,6 +53,7 @@ export default function IndexPage() {
   })
   useDidHide(() => {
     setVisible(false)
+    panelRef.current?.renderer.dispose()
     panelRef.current = undefined
     setPanel(undefined)
     setContent(null)
@@ -124,6 +126,7 @@ export default function IndexPage() {
           const last = panelRef.current
           const reuse = last && last.canvas.node === canvas.node && last.canvas.width === canvas.width &&
             last.canvas.height === canvas.height
+          if (!reuse) last?.renderer.dispose()
           const next = {
             canvas,
             renderer: reuse ? last.renderer : createPanelRenderer(canvas),
@@ -147,8 +150,10 @@ export default function IndexPage() {
   }, [taro, ready, visible, area, content])
 
   useEffect(() => {
-    renderer?.render(state)
-  }, [renderer, state])
+    renderer?.render(state, primaryClickAt.current)
+  }, [renderer, state, primaryClickAt])
+
+  useEffect(() => () => renderer?.dispose(), [renderer])
 
   // 普通个人页作品卡唯一卡内落地页入口，保持两端独立开局不同步局内状态。
   const handleOpenLanding = useCallback(() => {
@@ -164,10 +169,15 @@ export default function IndexPage() {
 
   const contentStyle = content ? { width: `${content.width}px`, marginLeft: `${content.marginLeft}px` } : undefined
 
+  const feedback = visible && state.mode === 'bomb' && state.phase !== 'idle' ? (
+    <BombFeedback host={taro} exploded={state.phase === 'exploded'} />
+  ) : null
+
   return (
     <View id="card-slot" className="widget-root">
       <View id="card-body" className="widget-body widget-adaptive" style={contentStyle} __lynx_timing_flag="__lynx_timing_actual_fmp">
         <Canvas className="mecha-canvas" type="2d" id="mecha" />
+        {BOMB_EXPLOSION.fullScreen ? null : feedback}
         {panel ? (
           <LedScreenOverlay
             ref={ledRef}
@@ -198,6 +208,7 @@ export default function IndexPage() {
           <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
         </View>
       </View>
+      {BOMB_EXPLOSION.fullScreen ? feedback : null}
     </View>
   )
 }

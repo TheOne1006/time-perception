@@ -5,8 +5,8 @@
 ## 关键设计
 
 1. **Canvas 静态外壳与三脏区局部重绘**：
-   - 静态外壳（含切角底板、侧灯与黑色数字窗底框）仅在初始化与时间炸弹 `450ms` 爆炸闪红切换时绘制。
-   - 模式拨片、中央状态/预设区、底部主键各自维护状态快照，仅在对应区域变化（或落地页主键 `5px` 按压下沉）时局部重画该区，兼容 OpenCard 受限 Canvas 2D 子集（无 `Path2D`、无 `Canvas.requestAnimationFrame`、无 SVG）。
+   - 静态外壳（含切角底板、侧灯与黑色数字窗底框）仅在初始化时绘制。时间炸弹改为连续五次闪光后，若反复切换外壳配色会引起整板重画，因此改用独立图层切换透明度，热区保留在上方。
+   - 模式拨片、中央状态/预设区、底部主键各自维护状态快照，仅在对应区域变化（含两端主键按压回弹）时局部重画该区，兼容 OpenCard 受限 Canvas 2D 子集（无 `Path2D`、无 `Canvas.requestAnimationFrame`、无 SVG）。
 2. **内嵌 DSEG7 TTF 字体子集**：
    - 选用开源 `DSEG7Classic-Bold.ttf`（v0.46，SIL OFL 1.1），经 `fontTools` 裁剪为仅含 `0123456789.- !` 的极简子集（约 **2.3 KB**），以 `data:font/ttf;base64,...` 内嵌于 `shared/time-perception/dseg7-font.css`。
    - 兼容 OpenCard Android 对 `.ttf` 的要求（不依赖受限的 `.woff`/`.woff2`），无外网请求、无冷启动 FOUT 闪烁。
@@ -19,7 +19,7 @@
    - 在底影层与前景数字层之间独立放置 `--.--` 横线层；最后 `305ms` 前景数字层淡出、横线层淡入，满 `3.00` 秒仅保留静态 `--.--` 并停止定时器。
 5. **高频隔离与确认框层级（衔接 [ADR-0002](0002-in-game-mode-switch-confirm.md)）**：
    - `LedScreenOverlay` 通过 `forwardRef` + `useImperativeHandle` 接收 `onLiveReadout`，高频读数严格封闭在该叶子节点内。
-   - `SwitchModeModal`（`z-index: 20`）位于 LED 数字层（`z-index: 2`）之上、透明点击热区（`z-index: 30`）之下，彻底避免 Lynx 原生 `<Text>` 穿模遮挡弹窗，且开关弹窗不触发 Canvas 整板重绘（仅在落地页主键处于按下态时局部复位主键）。
+   - `SwitchModeModal`（`z-index: 20`）位于 LED 数字层（`z-index: 2`）之上、透明点击热区（`z-index: 30`）之下，彻底避免 Lynx 原生 `<Text>` 穿模遮挡弹窗，且开关弹窗不触发 Canvas 整板重绘（按压或回弹时仅局部复位主键）。
 
 ## Considered Options
 

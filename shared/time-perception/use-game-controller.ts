@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { SURFACE_CONFIG, type Surface } from './config'
+import { DEFAULT_SECONDS, type Surface } from './config'
 import {
   adjustTargetSeconds,
   cancelModeSwitch,
@@ -38,6 +38,8 @@ function readPoint(point?: TouchPointLike): { x: number; y: number } | null {
 
 export function useGameController(surface: Surface, options?: GameControllerOptions) {
   const [state, setState] = useState<GameState>(() => createInitialState(surface))
+  const primaryClickAt = useRef<number>()
+  const touchPhase = useRef<GameState['phase']>()
   const dragOrigin = useRef<{ x: number; y: number; baseSeconds: number; lockedAxis: 'none' | 'x' | 'y' } | null>(null)
   const onLiveReadoutRef = useRef(options?.onLiveReadout)
   onLiveReadoutRef.current = options?.onLiveReadout
@@ -45,7 +47,10 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
   const handleAction = useCallback(
     (action: HitAction) => {
       const now = Date.now()
-      const renderedPhase = state.phase
+      // 落地页按住「暂停」跨过归零时，松手仍属于按下时的操作。
+      const expectedPhase = action.type === 'primary' ? touchPhase.current ?? action.expectedPhase ?? state.phase : undefined
+      primaryClickAt.current = action.type === 'primary' ? now : undefined
+      if (action.type === 'primary') touchPhase.current = undefined
       setState(current => {
         // 宿主可能先派发点击再唤醒到期定时器。到点后不能通过确认框跳过爆炸。
         if (current.mode === 'bomb' && current.phase === 'running') {
@@ -64,7 +69,7 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
           case 'preset':
             return setTargetSeconds(current, action.seconds)
           case 'primary':
-            return pressPrimary(current, now, action.expectedPhase ?? renderedPhase)
+            return pressPrimary(current, now, expectedPhase)
           case 'dial':
             return current
         }
@@ -109,12 +114,14 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
 
   const resetToInitial = useCallback(() => {
     dragOrigin.current = null
-    const defaultSeconds = SURFACE_CONFIG[surface].defaultSeconds
+    primaryClickAt.current = undefined
+    touchPhase.current = undefined
     setState(current => {
       if (
         current.phase === 'idle' &&
         current.mode === 'challenge' &&
-        current.targetSeconds === defaultSeconds &&
+        current.targetSeconds === DEFAULT_SECONDS.challenge &&
+        current.otherTargetSeconds === DEFAULT_SECONDS.bomb &&
         current.pendingSwitchMode === null
       ) {
         return current
@@ -160,6 +167,9 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
 
   return {
     state,
+    primaryClickAt,
+    beginPrimaryTouch: () => { touchPhase.current = state.phase },
+    cancelPrimaryTouch: () => { touchPhase.current = undefined },
     handleAction,
     handleDialTouchStart,
     handleDialTouchMove,

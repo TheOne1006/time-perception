@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
-import { createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
+import { BombFeedback } from '../../../shared/time-perception/BombFeedback'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
 import {
   LedScreenOverlay,
   type LedScreenHandle,
@@ -21,6 +22,9 @@ export default function Index() {
   const {
     state,
     handleAction,
+    primaryClickAt,
+    beginPrimaryTouch,
+    cancelPrimaryTouch,
     handleDialTouchStart,
     handleDialTouchMove,
     handleDialTouchEnd,
@@ -44,6 +48,7 @@ export default function Index() {
     setVisible(true)
   })
   useDidHide(() => {
+    rendererRef.current?.dispose()
     setVisible(false)
     setPanel(undefined)
     resetToInitial()
@@ -86,17 +91,24 @@ export default function Index() {
   }, [ready, visible])
 
   useEffect(() => {
-    renderer?.render(state)
-  }, [renderer, state])
+    renderer?.render(state, primaryClickAt.current)
+  }, [renderer, state, primaryClickAt])
+
+  useEffect(() => () => renderer?.dispose(), [renderer])
 
   const hitZones = renderer?.getHitZones(state) ?? []
 
+  const feedback = visible && state.mode === 'bomb' && state.phase !== 'idle' ? (
+    <BombFeedback host={Taro} exploded={state.phase === 'exploded'} />
+  ) : null
+
   return (
-    <View className="flex h-screen flex-col bg-[#030e25]">
+    <View className="relative flex h-screen flex-col bg-[#030e25]">
       <CustomNavSpace />
       <View className="flex min-h-0 flex-1 items-center justify-center px-4 pb-8">
         <View className="relative h-[116vw] max-h-full w-full max-w-[26rem]">
           <Canvas className="h-full w-full" type="2d" id="mecha" />
+          {BOMB_EXPLOSION.fullScreen ? null : feedback}
           {panel ? (
             <LedScreenOverlay
               ref={ledRef}
@@ -132,13 +144,16 @@ export default function Index() {
                 ariaLabel={label}
                 style={style}
                 className="absolute z-30"
-                onTouchStart={() => rendererRef.current?.setPrimaryPressed(true)}
-                onTouchEnd={() => rendererRef.current?.setPrimaryPressed(false)}
-                onTouchCancel={() => rendererRef.current?.setPrimaryPressed(false)}
-                onClick={() => {
-                  rendererRef.current?.setPrimaryPressed(false)
-                  handleAction(action)
+                onTouchStart={() => {
+                  beginPrimaryTouch()
+                  rendererRef.current?.setPrimaryPressed(true)
                 }}
+                onTouchEnd={() => rendererRef.current?.releasePrimary()}
+                onTouchCancel={() => {
+                  cancelPrimaryTouch()
+                  rendererRef.current?.setPrimaryPressed(false)
+                }}
+                onClick={() => handleAction(action)}
               />
             ) : (
               <View
@@ -152,6 +167,7 @@ export default function Index() {
           )}
         </View>
       </View>
+      {BOMB_EXPLOSION.fullScreen ? feedback : null}
     </View>
   )
 }

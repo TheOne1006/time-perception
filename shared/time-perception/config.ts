@@ -7,7 +7,6 @@ export type GamePhase = 'idle' | 'running' | 'paused' | 'result' | 'exploded'
 export interface SurfaceConfig {
   readonly minSeconds: number
   readonly maxSeconds: number
-  readonly defaultSeconds: number
 }
 
 export const PRESET_SECONDS = [5, 10, 20, 60, 90] as const
@@ -19,11 +18,23 @@ export const CHALLENGE_FADE_START_MS = CHALLENGE_VISIBLE_WINDOW_MS - CHALLENGE_F
 export const READOUT_ALPHA_QUANTIZE_STEPS = 20
 export const HIDDEN_DASH_TEXT = '--.--'
 export const DASH_LED_ALPHA = 0.86
-export const BOMB_EXPLOSION_FLASH_MS = 450
+export const DEFAULT_SECONDS: Readonly<Record<GameMode, number>> = { challenge: 8, bomb: 10 }
+
+export const BOMB_EXPLOSION = {
+  flashCount: 5,
+  flashOnMs: 250,
+  flashOffMs: 250,
+  color: '#FF0000',
+  opacity: 0.35,
+  fullScreen: true,
+  soundEnabled: true,
+  volume: 0.6,
+  soundUrl: 'https://lf-aihub.douyinvod.com/obj/developer/card_7725371622659459875_ext/691cb39ba274.mp3',
+} as const
 
 export const SURFACE_CONFIG: Record<Surface, SurfaceConfig> = {
-  card: { minSeconds: 1, maxSeconds: 90, defaultSeconds: 10 },
-  landing: { minSeconds: 1, maxSeconds: 120, defaultSeconds: 10 },
+  card: { minSeconds: 1, maxSeconds: 90 },
+  landing: { minSeconds: 1, maxSeconds: 120 },
 }
 
 export interface RatingRule {
