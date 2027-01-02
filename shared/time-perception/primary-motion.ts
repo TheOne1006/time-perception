@@ -3,7 +3,7 @@ import type { PrimaryButtonLabel } from './game'
 // 750 宽设计坐标。最后一次绘制后不再调度，迟到的回调直接跳到当前帧。
 export const PRIMARY_PRESS_OFFSET = 5
 const DOWN_MS = 50
-const frames = [
+const PRIMARY_BUTTON_FRAMES = [
   [0, 2], [24, 4], [DOWN_MS, PRIMARY_PRESS_OFFSET],
   [74, 2], [100, 0], [130, -2], [160, 0],
 ] as const
@@ -25,17 +25,17 @@ export function createPrimaryMotion(paint: (label: PrimaryButtonLabel, offset: n
 
   function play(from: PrimaryButtonLabel, to: PrimaryButtonLabel, start: number, hold: boolean) {
     clearTimeout(timer)
-    const last = hold ? 2 : frames.length - 1
+    const last = hold ? 2 : PRIMARY_BUTTON_FRAMES.length - 1
     function advance() {
       const elapsed = Math.max(0, Date.now() - start)
       let index = 0
-      while (index < last && frames[index + 1][0] <= elapsed) index++
-      const [time, depth] = frames[index]
+      while (index < last && PRIMARY_BUTTON_FRAMES[index + 1][0] <= elapsed) index++
+      const [time, depth] = PRIMARY_BUTTON_FRAMES[index]
       offset = time < DOWN_MS
         ? Math.round(initialOffset + (PRIMARY_PRESS_OFFSET - initialOffset) * depth / PRIMARY_PRESS_OFFSET)
         : depth
       paint(time < DOWN_MS ? from : to, offset)
-      timer = index < last ? setTimeout(advance, frames[index + 1][0] - elapsed) : undefined
+      timer = index < last ? setTimeout(advance, PRIMARY_BUTTON_FRAMES[index + 1][0] - elapsed) : undefined
       if (index === last && !hold) stop()
     }
     advance()
