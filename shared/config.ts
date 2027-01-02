@@ -20,6 +20,19 @@ export const HIDDEN_DASH_TEXT = '--.--'
 export const DASH_LED_ALPHA = 0.86
 export const DEFAULT_SECONDS: Readonly<Record<GameMode, number>> = { challenge: 8, bomb: 10 }
 
+export const MODE_RULES: Readonly<Record<GameMode, readonly [string, string, string]>> = {
+  challenge: [
+    '设好目标秒数点「开始」，读数随后隐藏',
+    '在心里默数，觉得时间到了就点「停止」',
+    '停得越接近目标秒数，评价越高',
+  ],
+  bomb: [
+    '多人轮流玩，设好总时长点「开始」',
+    '默数一会儿点「暂停」，传给下一位点「继续」',
+    '剩余时间全程隐藏，在谁手里爆炸谁就输',
+  ],
+}
+
 export const BOMB_EXPLOSION = {
   flashCount: 5,
   flashOnMs: 250,

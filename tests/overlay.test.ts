@@ -31,12 +31,13 @@ function withoutCSS<T>(load: () => T): T {
   }
 }
 
-const { LedScreenOverlay, SwitchModeModal, BombFeedback } = withoutCSS(() => {
+const { LedScreenOverlay, RulesModal, SwitchModeModal, BombFeedback } = withoutCSS(() => {
   require.cache[components] = { exports: { View: 'view', Text }, loaded: true } as NodeModule
   try {
     return {
       BombFeedback: require('../shared/BombFeedback').BombFeedback,
       LedScreenOverlay: require('../shared/LedScreenOverlay').LedScreenOverlay,
+      RulesModal: require('../shared/RulesModal').RulesModal,
       SwitchModeModal: require('../shared/SwitchModeModal').SwitchModeModal,
     }
   } finally {
@@ -66,6 +67,9 @@ function mount(t: TestContext, surface: Surface) {
       createElement(LedScreenOverlay, { ...layout, state: game.state, ref }),
       game.state.pendingSwitchMode && createElement(SwitchModeModal, {
         box: layout.box, width: layout.width, targetMode: game.state.pendingSwitchMode,
+      }),
+      game.state.rulesModalMode && createElement(RulesModal, {
+        box: layout.box, width: layout.width, activeMode: game.state.rulesModalMode,
       }))
   }
   act(() => { render(createElement(Panel), container) })
@@ -116,6 +120,27 @@ for (const surface of ['card', 'landing'] as const) {
     assert.match(panel.text(), /--\.--/)
     assert.doesNotMatch(panel.text(), /确认切换/)
     assert.equal(panel.samples(), before + 1)
+  })
+
+  it(`${surface} 规则弹层展示两模式三行规则、暂停实时采样且关闭后按真实时间恢复`, t => {
+    const panel = mount(t, surface)
+    panel.advance(420)
+    panel.action({ type: 'open-rules' })
+    assert.match(panel.text(), /设好目标秒数点「开始」，读数随后隐藏/)
+    assert.match(panel.text(), /在心里默数，觉得时间到了就点「停止」/)
+    assert.match(panel.text(), /停得越接近目标秒数，评价越高/)
+    const before = panel.samples()
+    panel.advance(600)
+    assert.equal(panel.samples(), before)
+    panel.action({ type: 'rules-mode', mode: 'bomb' })
+    assert.match(panel.text(), /多人轮流玩，设好总时长点「开始」/)
+    assert.match(panel.text(), /默数一会儿点「暂停」，传给下一位点「继续」/)
+    assert.match(panel.text(), /剩余时间全程隐藏，在谁手里爆炸谁就输/)
+    assert.equal(panel.samples(), before)
+    panel.action({ type: 'close-rules' })
+    assert.doesNotMatch(panel.text(), /知道了/)
+    assert.equal(panel.samples(), before + 1)
+    assert.match(panel.text(), /01.*02秒/)
   })
 }
 
@@ -276,6 +301,10 @@ it('卡面在安全区暂不可用时关闭热区，恢复后面板与入口等�
   act(() => t.mock.timers.tick(300))
   assert.ok(open())
   act(() => views.get('开始')!.onClick!())
+  act(() => views.get('玩法规则')!.onClick!())
+  assert.equal(open(), undefined, '规则弹层开启时拦截底部跳转入口')
+  act(() => views.get('知道了')!.onClick!())
+  assert.ok(open())
   act(() => views.get('时间炸弹')!.onClick!())
   assert.equal(open(), undefined)
   act(() => views.get('继续当前')!.onClick!())

@@ -1,9 +1,9 @@
 {
-  "name": "microapp",
+  "name": "time-perception-challenge",
   "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@10.4.1",
-  "description": "兴趣卡落地页空项目",
+  "description": "时间感知挑战",
   "templateInfo": {
     "name": "default",
     "typescript": true,

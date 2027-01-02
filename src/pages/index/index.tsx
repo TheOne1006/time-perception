@@ -1,23 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
-import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
 import { BombFeedback } from '../../../shared/BombFeedback'
-import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared'
-import {
-  LedScreenOverlay,
-  type LedScreenHandle,
-} from '../../../shared/LedScreenOverlay'
-import { SwitchModeModal } from '../../../shared/SwitchModeModal'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas } from '../../../shared'
+import { GameStage, type MeasuredGamePanel } from '../../../shared/GameStage'
+import type { LedScreenHandle } from '../../../shared/LedScreenOverlay'
 import { useGameController } from '../../../shared/use-game-controller'
 
-interface MeasuredLandingPanel {
-  readonly canvas: PanelCanvas
-  readonly renderer: PanelRenderer
-}
-
 export default function Index() {
-  const rendererRef = useRef<PanelRenderer | undefined>(undefined)
+  const panelRef = useRef<MeasuredGamePanel | undefined>(undefined)
   const ledRef = useRef<LedScreenHandle>(null)
   const {
     state,
@@ -35,12 +27,17 @@ export default function Index() {
     },
   })
 
-  const [panel, setPanel] = useState<MeasuredLandingPanel>()
+  const [panel, setPanel] = useState<MeasuredGamePanel>()
   const renderer = panel?.renderer
-  rendererRef.current = renderer
   const [ready, setReady] = useState(false)
   const [visible, setVisible] = useState(false)
   const [failed, setFailed] = useState(false)
+
+  const disposePanel = useCallback(() => {
+    panelRef.current?.renderer.dispose()
+    panelRef.current = undefined
+    setPanel(undefined)
+  }, [])
 
   useReady(() => setReady(true))
   useDidShow(() => {
@@ -48,9 +45,8 @@ export default function Index() {
     setVisible(true)
   })
   useDidHide(() => {
-    rendererRef.current?.dispose()
     setVisible(false)
-    setPanel(undefined)
+    disposePanel()
     resetToInitial()
   })
 
@@ -72,10 +68,20 @@ export default function Index() {
           return
         }
         try {
-          setPanel({
-            canvas: info,
-            renderer: createPanelRenderer(info),
-          })
+          const canvas = { node: info.node, width: info.width, height: info.height }
+          const last = panelRef.current
+          const reuse =
+            last &&
+            last.canvas.node === canvas.node &&
+            last.canvas.width === canvas.width &&
+            last.canvas.height === canvas.height
+          if (!reuse) last?.renderer.dispose()
+          const next: MeasuredGamePanel = {
+            canvas,
+            renderer: reuse ? last.renderer : createPanelRenderer(canvas),
+          }
+          panelRef.current = next
+          setPanel(next)
           setFailed(false)
         } catch {
           setFailed(true)
@@ -94,7 +100,10 @@ export default function Index() {
     renderer?.render(state, primaryClickAt.current)
   }, [renderer, state, primaryClickAt])
 
-  useEffect(() => () => renderer?.dispose(), [renderer])
+  useEffect(() => () => {
+    panelRef.current?.renderer.dispose()
+    panelRef.current = undefined
+  }, [])
 
   const hitZones = renderer?.getHitZones(state) ?? []
 
@@ -107,64 +116,51 @@ export default function Index() {
       <CustomNavSpace />
       <View className="flex min-h-0 flex-1 items-center justify-center px-4 pb-8">
         <View className="relative h-[116vw] max-h-full w-full max-w-[26rem]">
-          <Canvas className="h-full w-full" type="2d" id="mecha" />
-          {BOMB_EXPLOSION.fullScreen ? null : feedback}
-          {panel ? (
-            <LedScreenOverlay
-              ref={ledRef}
-              box={panel.renderer.box}
-              width={panel.canvas.width}
-              height={panel.canvas.height}
-              state={state}
-            />
-          ) : null}
-          {panel && state.pendingSwitchMode !== null ? (
-            <SwitchModeModal
-              box={panel.renderer.box}
-              width={panel.canvas.width}
-              targetMode={state.pendingSwitchMode}
-            />
-          ) : null}
-          {failed ? <Text className="absolute inset-x-0 top-1/2 text-center text-white">画面加载失败，请重新打开</Text> : null}
-          {hitZones.map(({ id, label, style, action }) =>
-            action.type === 'dial' ? (
-              <View
-                key={id}
-                ariaLabel={label}
-                style={style}
-                className="absolute z-30"
-                onTouchStart={(event: ITouchEvent) => handleDialTouchStart(event.touches?.[0])}
-                onTouchMove={(event: ITouchEvent) => handleDialTouchMove(event.touches?.[0])}
-                onTouchEnd={handleDialTouchEnd}
-                onTouchCancel={handleDialTouchEnd}
-              />
-            ) : action.type === 'primary' ? (
-              <View
-                key={id}
-                ariaLabel={label}
-                style={style}
-                className="absolute z-30"
-                onTouchStart={() => {
-                  beginPrimaryTouch()
-                  rendererRef.current?.setPrimaryPressed(true)
-                }}
-                onTouchEnd={() => rendererRef.current?.releasePrimary()}
-                onTouchCancel={() => {
-                  cancelPrimaryTouch()
-                  rendererRef.current?.setPrimaryPressed(false)
-                }}
-                onClick={() => handleAction(action)}
-              />
-            ) : (
-              <View
-                key={id}
-                ariaLabel={label}
-                style={style}
-                className="absolute z-30"
-                onClick={() => handleAction(action)}
-              />
-            ),
-          )}
+          <GameStage
+            canvasClassName="h-full w-full"
+            errorClassName="absolute inset-x-0 top-1/2 text-center text-white"
+            hitZoneClassName="absolute z-30"
+            ledRef={ledRef}
+            panel={panel}
+            state={state}
+            failed={failed}
+            feedback={feedback}
+            hitZones={hitZones}
+            onAction={handleAction}
+            renderHitZone={(zone, defaultNode) =>
+              zone.action.type === 'dial' ? (
+                <View
+                  key={zone.id}
+                  ariaLabel={zone.label}
+                  style={zone.style}
+                  className="absolute z-30"
+                  onTouchStart={(event: ITouchEvent) => handleDialTouchStart(event.touches?.[0])}
+                  onTouchMove={(event: ITouchEvent) => handleDialTouchMove(event.touches?.[0])}
+                  onTouchEnd={handleDialTouchEnd}
+                  onTouchCancel={handleDialTouchEnd}
+                />
+              ) : zone.action.type === 'primary' ? (
+                <View
+                  key={zone.id}
+                  ariaLabel={zone.label}
+                  style={zone.style}
+                  className="absolute z-30"
+                  onTouchStart={() => {
+                    beginPrimaryTouch()
+                    panelRef.current?.renderer.setPrimaryPressed(true)
+                  }}
+                  onTouchEnd={() => panelRef.current?.renderer.releasePrimary()}
+                  onTouchCancel={() => {
+                    cancelPrimaryTouch()
+                    panelRef.current?.renderer.setPrimaryPressed(false)
+                  }}
+                  onClick={() => handleAction(zone.action)}
+                />
+              ) : (
+                defaultNode
+              )
+            }
+          />
         </View>
       </View>
       {BOMB_EXPLOSION.fullScreen ? feedback : null}

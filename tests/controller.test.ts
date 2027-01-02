@@ -254,3 +254,20 @@ for (const surface of ['card', 'landing'] as const) {
     assert.equal(game().primaryClickAt.current, start + 30)
   })
 }
+
+it('规则弹层运行中不暂停后台计时，炸弹归零自动关窗并爆炸', t => {
+  t.mock.timers.enable()
+  const game = mountController(t, 'card')
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  act(() => game().handleAction({ type: 'primary' }))
+  act(() => t.mock.timers.tick(3000))
+  act(() => game().handleAction({ type: 'open-rules' }))
+  assert.equal(game().state.rulesModalMode, 'bomb')
+  act(() => game().handleAction({ type: 'rules-mode', mode: 'challenge' }))
+  assert.equal(game().state.rulesModalMode, 'challenge')
+  assert.equal(game().state.mode, 'bomb')
+  assert.equal(game().state.phase, 'running')
+  act(() => t.mock.timers.tick(7000))
+  assert.equal(game().state.phase, 'exploded')
+  assert.equal(game().state.rulesModalMode, null)
+})

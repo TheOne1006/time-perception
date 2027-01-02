@@ -31,6 +31,7 @@ export interface GameState {
   readonly mode: GameMode
   readonly phase: GamePhase
   readonly pendingSwitchMode: GameMode | null
+  readonly rulesModalMode: GameMode | null
   readonly targetSeconds: number
   readonly otherTargetSeconds: number
   readonly startedAtMs: number | null
@@ -52,6 +53,7 @@ function createExplodedState(state: GameState, totalTargetMs: number): GameState
     ...state,
     phase: 'exploded',
     pendingSwitchMode: null,
+    rulesModalMode: null,
     startedAtMs: null,
     accumulatedMs: totalTargetMs,
     displayMs: 0,
@@ -79,6 +81,7 @@ export function createInitialState(surface: Surface): GameState {
     mode: 'challenge',
     phase: 'idle',
     pendingSwitchMode: null,
+    rulesModalMode: null,
     targetSeconds: DEFAULT_SECONDS.challenge,
     otherTargetSeconds: DEFAULT_SECONDS.bomb,
     startedAtMs: null,
@@ -157,11 +160,12 @@ export function evaluateChallenge(actualMs: number, targetSeconds: number): Chal
 }
 
 export function resetRound(state: GameState): GameState {
-  if (state.phase === 'idle' && state.pendingSwitchMode === null) return state
+  if (state.phase === 'idle' && state.pendingSwitchMode === null && state.rulesModalMode === null) return state
   return {
     ...state,
     phase: 'idle',
     pendingSwitchMode: null,
+    rulesModalMode: null,
     startedAtMs: null,
     accumulatedMs: 0,
     displayMs: 0,
@@ -206,6 +210,31 @@ export function cancelModeSwitch(state: GameState): GameState {
   }
 }
 
+export function openRules(state: GameState): GameState {
+  if (state.rulesModalMode === state.mode && state.pendingSwitchMode === null) return state
+  return {
+    ...state,
+    pendingSwitchMode: null,
+    rulesModalMode: state.mode,
+  }
+}
+
+export function selectRulesMode(state: GameState, mode: GameMode): GameState {
+  if (state.rulesModalMode === null || state.rulesModalMode === mode) return state
+  return {
+    ...state,
+    rulesModalMode: mode,
+  }
+}
+
+export function closeRules(state: GameState): GameState {
+  if (state.rulesModalMode === null) return state
+  return {
+    ...state,
+    rulesModalMode: null,
+  }
+}
+
 export function setTargetSeconds(state: GameState, nextSeconds: number): GameState {
   if (state.phase !== 'idle' || !Number.isFinite(nextSeconds)) return state
   const clamped = Math.max(state.minSeconds, Math.min(state.maxSeconds, Math.round(nextSeconds)))
@@ -218,7 +247,7 @@ export function adjustTargetSeconds(state: GameState, deltaSeconds: number): Gam
 }
 
 export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: GamePhase): GameState {
-  if (state.pendingSwitchMode !== null) return state
+  if (state.pendingSwitchMode !== null || state.rulesModalMode !== null) return state
   if (expectedPhase !== undefined && state.phase !== expectedPhase) return state
 
   if (state.phase === 'idle') {

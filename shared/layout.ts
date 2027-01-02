@@ -28,6 +28,24 @@ export interface SwitchModalLayout {
   readonly btnH: number
 }
 
+export interface RulesModalLayout {
+  readonly cardX: number
+  readonly cardY: number
+  readonly cardW: number
+  readonly cardH: number
+  readonly tabChallengeX: number
+  readonly tabBombX: number
+  readonly tabY: number
+  readonly tabW: number
+  readonly tabH: number
+  readonly bodyY: number
+  readonly bodyH: number
+  readonly btnX: number
+  readonly btnY: number
+  readonly btnW: number
+  readonly btnH: number
+}
+
 export type HitAction =
   | { readonly type: 'mode'; readonly mode: GameMode }
   | { readonly type: 'adjust'; readonly delta: -1 | 1 }
@@ -36,6 +54,9 @@ export type HitAction =
   | { readonly type: 'primary'; readonly expectedPhase?: GamePhase }
   | { readonly type: 'cancel-mode-switch' }
   | { readonly type: 'confirm-mode-switch' }
+  | { readonly type: 'open-rules' }
+  | { readonly type: 'rules-mode'; readonly mode: GameMode }
+  | { readonly type: 'close-rules' }
 
 export interface HitZone {
   readonly id: string
@@ -104,12 +125,50 @@ export function getSwitchModalLayout(box: { readonly h: number }): SwitchModalLa
   return { cardX, cardY, cardW, cardH, titleY, bodyY, cancelX, confirmX, btnY, btnW, btnH }
 }
 
+export function getRulesModalLayout(box: { readonly h: number }): RulesModalLayout {
+  const cardW = 656
+  const cardH = Math.min(536, Math.max(460, Math.round(box.h * 0.72)))
+  const cardX = 47
+  const cardY = Math.round((box.h - cardH) / 2)
+  const padX = 28
+  const tabGap = 16
+  const tabW = Math.round((cardW - padX * 2 - tabGap) / 2)
+  const tabChallengeX = cardX + padX
+  const tabBombX = tabChallengeX + tabW + tabGap
+  const tabY = cardY + 24
+  const tabH = 68
+  const btnW = 320
+  const btnX = Math.round((750 - btnW) / 2)
+  const btnH = 74
+  const btnY = cardY + cardH - 24 - btnH
+  const bodyY = tabY + tabH + 14
+  const bodyH = Math.max(120, btnY - 14 - bodyY)
+  return {
+    cardX,
+    cardY,
+    cardW,
+    cardH,
+    tabChallengeX,
+    tabBombX,
+    tabY,
+    tabW,
+    tabH,
+    bodyY,
+    bodyH,
+    btnX,
+    btnY,
+    btnW,
+    btnH,
+  }
+}
+
 export function getHitZones(
   box: LayoutBox,
   phase: GamePhase,
   primaryLabel: string,
   surface: Surface,
   pendingSwitchMode: GameMode | null = null,
+  rulesModalMode: GameMode | null = null,
 ): HitZone[] {
   const { mode, dial, preset, start } = box
   const makeZone = (id: string, label: string, x: number, w: number, row: RowBox, action: HitAction): HitZone => ({
@@ -128,17 +187,30 @@ export function getHitZones(
     ]
   }
 
-  const modeChallengeZone = makeZone('mode-challenge', '计时挑战', 40, 335, mode, { type: 'mode', mode: 'challenge' })
-  const modeBombZone = makeZone('mode-bomb', '时间炸弹', 375, 335, mode, { type: 'mode', mode: 'bomb' })
+  if (rulesModalMode !== null) {
+    const modal = getRulesModalLayout(box)
+    const tabRow: RowBox = { y: modal.tabY, height: modal.tabH }
+    const btnRow: RowBox = { y: modal.btnY, height: modal.btnH }
+    return [
+      makeZone('rules-tab-challenge', '查看计时挑战规则', modal.tabChallengeX, modal.tabW, tabRow, { type: 'rules-mode', mode: 'challenge' }),
+      makeZone('rules-tab-bomb', '查看时间炸弹规则', modal.tabBombX, modal.tabW, tabRow, { type: 'rules-mode', mode: 'bomb' }),
+      makeZone('rules-close', '知道了', modal.btnX, modal.btnW, btnRow, { type: 'close-rules' }),
+    ]
+  }
+
+  const modeChallengeZone = makeZone('mode-challenge', '计时挑战', 40, 272, mode, { type: 'mode', mode: 'challenge' })
+  const modeBombZone = makeZone('mode-bomb', '时间炸弹', 312, 272, mode, { type: 'mode', mode: 'bomb' })
+  const modeRulesZone = makeZone('mode-rules', '玩法规则', 590, 120, mode, { type: 'open-rules' })
   const primaryZone = makeZone('primary', primaryLabel, 56, 638, start, { type: 'primary', expectedPhase: phase })
 
   if (phase !== 'idle') {
-    return [modeChallengeZone, modeBombZone, primaryZone]
+    return [modeChallengeZone, modeBombZone, modeRulesZone, primaryZone]
   }
 
   return [
     modeChallengeZone,
     modeBombZone,
+    modeRulesZone,
     makeZone('dial-minus', '减少一秒', 24, 123, dial, { type: 'adjust', delta: -1 }),
     // 个人页作品卡面只支持点按，滑动手势留给宿主。
     ...(surface === 'landing' ? [makeZone('dial-track', '滑动调秒', 150, 450, dial, { type: 'dial' })] : []),

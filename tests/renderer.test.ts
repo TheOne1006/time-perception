@@ -12,14 +12,17 @@ import {
   PRIMARY_PRESS_OFFSET,
   adjustTargetSeconds,
   cancelModeSwitch,
+  closeRules,
   computeLayout,
   computeLedDisplayState,
   createInitialState,
   createPanelRenderer,
   getDisplaySpec,
   getScreenWindowLayout,
+  openRules,
   pressPrimary,
   selectMode,
+  selectRulesMode,
   setTargetSeconds,
   tick,
   type Canvas2DLike,
@@ -106,7 +109,7 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
       const renderer = createPanelRenderer(canvas)
       const idle = createInitialState('card')
       const idleZones = renderer.getHitZones(idle)
-      assert.equal(idleZones.length, 10)
+      assert.equal(idleZones.length, 11)
       for (const zone of idleZones) {
         const left = parseFloat(zone.style.left)
         const widthPct = parseFloat(zone.style.width)
@@ -129,13 +132,19 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
       const running = pressPrimary(idle, 0)
       assert.deepEqual(
         renderer.getHitZones(running).map(z => z.id),
-        ['mode-challenge', 'mode-bomb', 'primary'],
+        ['mode-challenge', 'mode-bomb', 'mode-rules', 'primary'],
       )
 
       const prompting = selectMode(running, 'bomb')
       assert.deepEqual(
         renderer.getHitZones(prompting).map(z => z.id),
         ['modal-cancel', 'modal-confirm'],
+      )
+
+      const rulesOpen = openRules(running)
+      assert.deepEqual(
+        renderer.getHitZones(rulesOpen).map(z => z.id),
+        ['rules-tab-challenge', 'rules-tab-bomb', 'rules-close'],
       )
     }
   })
@@ -182,6 +191,16 @@ describe('Canvas 2D 外壳脏区重绘与 DSEG7 数字窗契约', () => {
     assert.equal(renderer.setPrimaryPressed(true), 'none')
     const canceled = cancelModeSwitch(prompting)
     assert.equal(renderer.render(canceled), 'none')
+    assert.deepEqual(stats(), beforeTicks)
+
+    // 规则弹层同样由 DOM 覆盖层渲染，打开、切签和关闭均实现 0 Canvas 重绘
+    const rulesOpen = openRules(canceled)
+    assert.equal(renderer.render(rulesOpen), 'none')
+    assert.equal(renderer.setPrimaryPressed(true), 'none')
+    const rulesTab = selectRulesMode(rulesOpen, 'bomb')
+    assert.equal(renderer.render(rulesTab), 'none')
+    const rulesClosed = closeRules(rulesTab)
+    assert.equal(renderer.render(rulesClosed), 'none')
     assert.deepEqual(stats(), beforeTicks)
 
     // 目标不同时同步更新刻度与预设。相同时仅重绘模式拨片。

@@ -3,13 +3,16 @@ import { DEFAULT_SECONDS, type Surface } from './config'
 import {
   adjustTargetSeconds,
   cancelModeSwitch,
+  closeRules,
   computeChallengeReadoutAlpha,
   confirmModeSwitch,
   createInitialState,
   getTimerDeadlineMs,
+  openRules,
   pressPrimary,
   quantizeReadoutAlpha,
   selectMode,
+  selectRulesMode,
   setTargetSeconds,
   shouldEmitLiveReadout,
   tick,
@@ -64,6 +67,12 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
             return cancelModeSwitch(current)
           case 'confirm-mode-switch':
             return confirmModeSwitch(current)
+          case 'open-rules':
+            return openRules(current)
+          case 'rules-mode':
+            return selectRulesMode(current, action.mode)
+          case 'close-rules':
+            return closeRules(current)
           case 'adjust':
             return adjustTargetSeconds(current, action.delta)
           case 'preset':
@@ -122,7 +131,8 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
         current.mode === 'challenge' &&
         current.targetSeconds === DEFAULT_SECONDS.challenge &&
         current.otherTargetSeconds === DEFAULT_SECONDS.bomb &&
-        current.pendingSwitchMode === null
+        current.pendingSwitchMode === null &&
+        current.rulesModalMode === null
       ) {
         return current
       }
@@ -131,7 +141,7 @@ export function useGameController(surface: Surface, options?: GameControllerOpti
   }, [surface])
 
   const deadlineMs = getTimerDeadlineMs(state)
-  const refreshDigits = state.mode === 'challenge' && state.pendingSwitchMode === null
+  const refreshDigits = state.mode === 'challenge' && state.pendingSwitchMode === null && state.rulesModalMode === null
   const startedAtMs = state.startedAtMs
   // 在取消遮罩后的首帧前同步当前时间，避免先露出开窗前的旧读数。
   useLayoutEffect(() => {

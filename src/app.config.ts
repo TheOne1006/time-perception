@@ -6,7 +6,7 @@ export default defineAppConfig({
     backgroundTextStyle: 'light',
     navigationStyle: 'custom',
     navigationBarBackgroundColor: '#ffffff',
-    navigationBarTitleText: '兴趣卡落地页',
+    navigationBarTitleText: '测测你的时间直觉',
     navigationBarTextStyle: 'black',
   },
 })

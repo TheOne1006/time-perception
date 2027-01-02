@@ -2,9 +2,13 @@
 
 本仓库采用 Git Flow。`main` 保存稳定版本，`develop` 集成下一版改动。开始前核对工作区和远端分支，继续已有任务时沿用原分支。
 
-- 新功能从 `develop` 切出 `feature/<slug>`，常规修复使用 `bugfix/<slug>`。完成后合回 `develop`。
-- 发布版本从 `develop` 切出 `release/<version>`，紧急修复从 `main` 切出 `hotfix/<version>`。合入 `main` 后在合并提交打版本标签（如 `0.1.3`），再回合到 `develop`。保留合并历史。
-- 当前预览工作流只监听目标为 `main` 的 PR。功能分支可向 `main` 开预览 PR，预览通过后仍按上述分支流程集成。版本发布时核对发布分支最新提交的构建与沙箱结果。
+- 本仓库已安装并初始化 `git flow`（AVH Edition，`master=main`，`develop=develop`），分支操作统一使用 `git flow` 命令而非手动 `checkout`/`merge`：
+  - 新功能：`git flow feature start <slug>` → 完成后 `GIT_MERGE_AUTOEDIT=no git flow feature finish <slug>`。
+  - 常规修复：`git flow bugfix start <slug>` → 完成后 `GIT_MERGE_AUTOEDIT=no git flow bugfix finish <slug>`。
+  - 正式发版：`git flow release start <version>` → 校验通过后 `GIT_MERGE_AUTOEDIT=no git flow release finish -m "Release <version>: ..." <version>`（自动合入 `main`、在合并提交打 `<version>` 标签并回合 `develop`）→ `git push origin main develop --tags`。
+  - 紧急修复：`git flow hotfix start <version>` → 完成后 `GIT_MERGE_AUTOEDIT=no git flow hotfix finish -m "Hotfix <version>: ..." <version>` → `git push origin main develop --tags`。
+  - 用户授权正式发布到抖音平台时，在项目根目录按 `douyin-interest-card-cli` 流程执行 `upgrade --check` → `push` → `verify` → `precheck` → `publish check` → `publish submit`。
+- 当前预览工作流只监听目标为 `main` 的 PR。功能分支可向 `main` 开预览 PR，预览通过后仍按上述 `git flow` 流程集成。版本发布时核对发布分支最新提交的构建与沙箱结果。
 - 仅请求「PR 发布」时停在测试预览。合并、打标签和正式上线分别按用户授权执行。
 
 ## PR 发布
@@ -49,3 +53,5 @@
 2. **高频刷新不穿透 React 根组件**：计时挑战前 3 秒等高频读数刷新不得在页面根组件持续 `setState` 触发整页与热区重建；应直接驱动局部渲染层，或严格隔离在独立叶子节点内。
 3. **非必要零持续动画循环**：待机态、计时挑战隐藏期、时间炸弹全程均不运行周期重绘循环；状态提示优先静态或离散事件触发，不做无意义的持续闪烁。
 4. **严格遵守抖音兴趣卡（OpenCard / Lynx）运行时边界**：不使用 OpenCard 白名单外的 SVG / HTML 标签，不依赖 OpenCard 2D Canvas 缺失的 `Path2D`、`Canvas.requestAnimationFrame`；不盲目依赖离屏 Canvas（官方明确提示兴趣卡模拟器里离屏画布可能极慢或卡住）；使用 Canvas 阴影后必须重置 `shadowColor`/`shadowBlur`；`useDidHide` 与卸载时必须立即清理全部定时器；**作品卡（`cardType=post`）严格遵守 `@open-dy/vibecoding-sdk-opencard` 的 `postCard/click-only` 规则，仅使用 `onClick`，禁止绑定任何 `onTouchStart`/`onTouchEnd`/`onTouchCancel`/`onTouchMove` 等触摸手势事件**（触控按压与横滑调秒仅在落地页 `src/` 启用）。
+
+@RTK.md
