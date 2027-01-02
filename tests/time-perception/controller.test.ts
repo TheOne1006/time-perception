@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { act, createElement } from 'react'
-import { BOMB_EXPLOSION_FLASH_MS, type Surface } from '../../shared/time-perception'
+import { type Surface } from '../../shared/time-perception'
 import { useGameController } from '../../shared/time-perception/use-game-controller'
 
 // Node 没有 Taro 编译器注入的 DOM 功能开关。用项目自带的渲染器挂载真实控制器。
@@ -145,7 +145,7 @@ it('计时挑战运行中切模式确认与取消动作均正确流转', t => {
   act(() => game().handleAction({ type: 'confirm-mode-switch' }))
   assert.equal(game().state.mode, 'bomb')
   assert.equal(game().state.phase, 'idle')
-  assert.equal(game().state.targetSeconds, 20)
+  assert.equal(game().state.targetSeconds, 10)
   assert.equal(game().state.pendingSwitchMode, null)
 })
 
@@ -155,26 +155,26 @@ it('落地页斜滑起手后再横移也不调秒，松手后可重新横滑', t
   act(() => game().handleDialTouchStart(start))
   act(() => game().handleDialTouchMove({ clientX: 106, clientY: 106 }))
   act(() => game().handleDialTouchMove({ clientX: 136, clientY: 108 }))
-  assert.equal(game().state.targetSeconds, 10)
+  assert.equal(game().state.targetSeconds, 8)
 
   act(() => game().handleDialTouchEnd())
   act(() => game().handleDialTouchStart(start))
   act(() => game().handleDialTouchMove({ clientX: 124, clientY: 116 }))
-  assert.equal(game().state.targetSeconds, 12)
+  assert.equal(game().state.targetSeconds, 10)
 })
 
 it('横滑调秒后转为斜滑，保留最后调到的目标时长', t => {
   const game = mountController(t)
   act(() => game().handleDialTouchStart({ clientX: 100, clientY: 100 }))
   act(() => game().handleDialTouchMove({ clientX: 124, clientY: 100 }))
-  assert.equal(game().state.targetSeconds, 12)
+  assert.equal(game().state.targetSeconds, 10)
   act(() => game().handleDialTouchMove({ clientX: 124, clientY: 124 }))
-  assert.equal(game().state.targetSeconds, 12)
+  assert.equal(game().state.targetSeconds, 10)
 })
 
 for (const surface of ['card', 'landing'] as const) {
   for (const timerFirst of [true, false]) {
-    it(`${surface} 时间炸弹归零与暂停同批触发（${timerFirst ? '到点先执行' : '暂停先执行'}）不会跳过出局态，闪红后可正常重置`, t => {
+    it(`${surface} 时间炸弹归零与暂停同批触发（${timerFirst ? '到点先执行' : '暂停先执行'}）不会跳过出局态，点击再来一次可回到待机`, t => {
       t.mock.timers.enable()
       let nowMs = 1000
       t.mock.method(Date, 'now', () => nowMs)
@@ -190,12 +190,6 @@ for (const surface of ['card', 'landing'] as const) {
         if (!timerFirst) t.mock.timers.tick(10000)
       })
       assert.equal(game().state.phase, 'exploded')
-      assert.equal(game().state.isExplosionFlashing, true)
-
-      nowMs = 11000 + BOMB_EXPLOSION_FLASH_MS
-      act(() => t.mock.timers.tick(BOMB_EXPLOSION_FLASH_MS))
-      assert.equal(game().state.phase, 'exploded')
-      assert.equal(game().state.isExplosionFlashing, false)
 
       act(() => game().handleAction({ type: 'primary' }))
       assert.equal(game().state.phase, 'idle')
@@ -217,5 +211,46 @@ for (const type of ['confirm-mode-switch', 'cancel-mode-switch'] as const) {
     assert.equal(game().state.phase, 'exploded')
     assert.equal(game().state.mode, 'bomb')
     assert.equal(game().state.pendingSwitchMode, null)
+  })
+}
+
+it('页面重新显示时清除另一模式修改过的时长，即使计时挑战仍为默认值', t => {
+  const game = mountController(t)
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  act(() => game().handleAction({ type: 'preset', seconds: 60 }))
+  act(() => game().handleAction({ type: 'mode', mode: 'challenge' }))
+  assert.equal(game().state.targetSeconds, 8)
+  act(() => game().resetToInitial())
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  assert.equal(game().state.targetSeconds, 10)
+})
+
+it('落地页按住暂停跨过爆炸，松手不触发再来一次', t => {
+  t.mock.timers.enable()
+  const game = mountController(t)
+  act(() => game().handleAction({ type: 'mode', mode: 'bomb' }))
+  act(() => game().handleAction({ type: 'primary' }))
+  act(() => t.mock.timers.tick(9950))
+  game().beginPrimaryTouch()
+  act(() => t.mock.timers.tick(50))
+  assert.equal(game().state.phase, 'exploded')
+  act(() => game().handleAction({ type: 'primary', expectedPhase: 'exploded' }))
+  assert.equal(game().state.phase, 'exploded')
+  game().beginPrimaryTouch()
+  act(() => game().handleAction({ type: 'primary' }))
+  assert.equal(game().state.phase, 'idle')
+})
+
+for (const surface of ['card', 'landing'] as const) {
+  it(`${surface} 主键回弹期间可在 30ms 停表，计时依据两次点击`, t => {
+    t.mock.timers.enable()
+    const game = mountController(t, surface)
+    act(() => game().handleAction({ type: 'primary' }))
+    const start = game().primaryClickAt.current!
+    assert.equal(game().state.startedAtMs, start)
+    act(() => t.mock.timers.tick(30))
+    act(() => game().handleAction({ type: 'primary' }))
+    assert.equal(game().state.result?.actualCents, 3)
+    assert.equal(game().primaryClickAt.current, start + 30)
   })
 }

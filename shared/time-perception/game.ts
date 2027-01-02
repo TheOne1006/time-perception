@@ -1,5 +1,5 @@
 import {
-  BOMB_EXPLOSION_FLASH_MS,
+  DEFAULT_SECONDS,
   CHALLENGE_FADE_DURATION_MS,
   CHALLENGE_FADE_START_MS,
   CHALLENGE_VISIBLE_THRESHOLD_SECONDS,
@@ -32,9 +32,8 @@ export interface GameState {
   readonly phase: GamePhase
   readonly pendingSwitchMode: GameMode | null
   readonly targetSeconds: number
+  readonly otherTargetSeconds: number
   readonly startedAtMs: number | null
-  readonly explodedAtMs: number | null
-  readonly isExplosionFlashing: boolean
   readonly accumulatedMs: number
   readonly displayMs: number
   readonly isReadoutHidden: boolean
@@ -46,16 +45,14 @@ export type DisplaySpec =
   | { readonly kind: 'dash'; readonly text: string }
   | { readonly kind: 'exploded'; readonly text: string }
 
-export type PrimaryButtonLabel = '开始' | '停止' | '暂停' | '继续' | '重置'
+export type PrimaryButtonLabel = '开始' | '停止' | '暂停' | '继续' | '再来一次'
 
-function createExplodedState(state: GameState, totalTargetMs: number, nowMs: number): GameState {
+function createExplodedState(state: GameState, totalTargetMs: number): GameState {
   return {
     ...state,
     phase: 'exploded',
     pendingSwitchMode: null,
     startedAtMs: null,
-    explodedAtMs: nowMs,
-    isExplosionFlashing: true,
     accumulatedMs: totalTargetMs,
     displayMs: 0,
     isReadoutHidden: false,
@@ -82,10 +79,9 @@ export function createInitialState(surface: Surface): GameState {
     mode: 'challenge',
     phase: 'idle',
     pendingSwitchMode: null,
-    targetSeconds: cfg.defaultSeconds,
+    targetSeconds: DEFAULT_SECONDS.challenge,
+    otherTargetSeconds: DEFAULT_SECONDS.bomb,
     startedAtMs: null,
-    explodedAtMs: null,
-    isExplosionFlashing: false,
     accumulatedMs: 0,
     displayMs: 0,
     isReadoutHidden: false,
@@ -167,12 +163,19 @@ export function resetRound(state: GameState): GameState {
     phase: 'idle',
     pendingSwitchMode: null,
     startedAtMs: null,
-    explodedAtMs: null,
-    isExplosionFlashing: false,
     accumulatedMs: 0,
     displayMs: 0,
     isReadoutHidden: false,
     result: null,
+  }
+}
+
+function switchToOtherMode(state: GameState, mode: GameMode): GameState {
+  return {
+    ...resetRound(state),
+    mode,
+    targetSeconds: state.otherTargetSeconds,
+    otherTargetSeconds: state.targetSeconds,
   }
 }
 
@@ -181,11 +184,7 @@ export function selectMode(state: GameState, mode: GameMode): GameState {
     return state.pendingSwitchMode !== null ? { ...state, pendingSwitchMode: null } : state
   }
   if (state.phase === 'idle' || state.phase === 'result' || state.phase === 'exploded') {
-    return {
-      ...resetRound(state),
-      mode,
-      pendingSwitchMode: null,
-    }
+    return switchToOtherMode(state, mode)
   }
   if (state.pendingSwitchMode === mode) return state
   return {
@@ -196,11 +195,7 @@ export function selectMode(state: GameState, mode: GameMode): GameState {
 
 export function confirmModeSwitch(state: GameState): GameState {
   if (state.pendingSwitchMode === null) return state
-  return {
-    ...resetRound(state),
-    mode: state.pendingSwitchMode,
-    pendingSwitchMode: null,
-  }
+  return switchToOtherMode(state, state.pendingSwitchMode)
 }
 
 export function cancelModeSwitch(state: GameState): GameState {
@@ -233,8 +228,6 @@ export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: Ga
         ...state,
         phase: 'running',
         startedAtMs: nowMs,
-        explodedAtMs: null,
-        isExplosionFlashing: false,
         accumulatedMs: 0,
         displayMs: 0,
         isReadoutHidden: hidden,
@@ -245,8 +238,6 @@ export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: Ga
       ...state,
       phase: 'running',
       startedAtMs: nowMs,
-      explodedAtMs: null,
-      isExplosionFlashing: false,
       accumulatedMs: 0,
       displayMs: 0,
       isReadoutHidden: true,
@@ -262,8 +253,6 @@ export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: Ga
         ...state,
         phase: 'result',
         startedAtMs: null,
-        explodedAtMs: null,
-        isExplosionFlashing: false,
         accumulatedMs: segMs,
         displayMs: result.actualCents * 10,
         isReadoutHidden: false,
@@ -274,15 +263,13 @@ export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: Ga
     const totalElapsedMs = state.accumulatedMs + segMs
     const totalTargetMs = state.targetSeconds * 1000
     if (totalElapsedMs >= totalTargetMs) {
-      return createExplodedState(state, totalTargetMs, nowMs)
+      return createExplodedState(state, totalTargetMs)
     }
 
     return {
       ...state,
       phase: 'paused',
       startedAtMs: null,
-      explodedAtMs: null,
-      isExplosionFlashing: false,
       accumulatedMs: totalElapsedMs,
       displayMs: 0,
       isReadoutHidden: true,
@@ -303,14 +290,6 @@ export function pressPrimary(state: GameState, nowMs: number, expectedPhase?: Ga
 }
 
 export function tick(state: GameState, nowMs: number): GameState {
-  if (state.phase === 'exploded') {
-    if (!state.isExplosionFlashing || state.explodedAtMs === null) return state
-    if (nowMs - state.explodedAtMs >= BOMB_EXPLOSION_FLASH_MS) {
-      return { ...state, isExplosionFlashing: false }
-    }
-    return state
-  }
-
   if (state.phase !== 'running' || state.startedAtMs === null) return state
   const segMs = Math.max(0, nowMs - state.startedAtMs)
 
@@ -338,7 +317,7 @@ export function tick(state: GameState, nowMs: number): GameState {
   const totalElapsedMs = state.accumulatedMs + segMs
   const totalTargetMs = state.targetSeconds * 1000
   if (totalElapsedMs >= totalTargetMs) {
-    return createExplodedState(state, totalTargetMs, nowMs)
+    return createExplodedState(state, totalTargetMs)
   }
 
   return state
@@ -357,13 +336,8 @@ export function getRemainingBombMs(state: GameState, nowMs: number): number | nu
   return null
 }
 
-// 只在需要隐藏读数、触发爆炸或结束短促闪红时安排定时器。
+// 只在需要隐藏读数或触发爆炸时安排定时器。
 export function getTimerDeadlineMs(state: GameState): number | null {
-  if (state.phase === 'exploded') {
-    return state.isExplosionFlashing && state.explodedAtMs !== null
-      ? state.explodedAtMs + BOMB_EXPLOSION_FLASH_MS
-      : null
-  }
   const { startedAtMs } = state
   if (state.phase !== 'running' || startedAtMs === null) return null
   if (state.mode === 'challenge') {
@@ -377,13 +351,11 @@ export function getPrimaryLabel(state: GameState): PrimaryButtonLabel {
   if (state.phase === 'idle') return '开始'
   if (state.phase === 'running') return state.mode === 'challenge' ? '停止' : '暂停'
   if (state.phase === 'paused') return '继续'
-  return '重置'
+  return '再来一次'
 }
 
 export function getDisplaySpec(state: GameState): DisplaySpec {
-  if (state.phase === 'exploded') {
-    return { kind: 'exploded', text: '00.00' }
-  }
+  if (state.phase === 'exploded') return { kind: 'exploded', text: '00.00' }
   if (state.phase === 'running' || state.phase === 'paused') {
     if (state.isReadoutHidden) {
       return { kind: 'dash', text: HIDDEN_DASH_TEXT }

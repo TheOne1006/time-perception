@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  BOMB_EXPLOSION_FLASH_MS,
   HIDDEN_DASH_TEXT,
   PRESET_SECONDS,
   SURFACE_CONFIG,
@@ -26,33 +25,36 @@ import {
 describe('公共核心目录与双端初始配置', () => {
   it('卡面与落地页共享五档预设，目标时长上限分别为 90 秒和 120 秒', () => {
     assert.deepEqual(PRESET_SECONDS, [5, 10, 20, 60, 90])
-    assert.deepEqual(SURFACE_CONFIG.card, { minSeconds: 1, maxSeconds: 90, defaultSeconds: 10 })
-    assert.deepEqual(SURFACE_CONFIG.landing, { minSeconds: 1, maxSeconds: 120, defaultSeconds: 10 })
+    assert.deepEqual(SURFACE_CONFIG.card, { minSeconds: 1, maxSeconds: 90 })
+    assert.deepEqual(SURFACE_CONFIG.landing, { minSeconds: 1, maxSeconds: 120 })
   })
 
-  it('首次打开默认选中计时挑战、目标时长 10 秒且处于待开局态', () => {
+  it('首次打开默认选中计时挑战、目标时长 8 秒且处于待开局态', () => {
     const card = createInitialState('card')
     assert.equal(card.mode, 'challenge')
     assert.equal(card.phase, 'idle')
     assert.equal(card.pendingSwitchMode, null)
-    assert.equal(card.targetSeconds, 10)
+    assert.equal(card.targetSeconds, 8)
     assert.equal(getPrimaryLabel(card), '开始')
-    assert.deepEqual(getDisplaySpec(card), { kind: 'digits', text: '10.00', narrowHundreds: false })
+    assert.deepEqual(getDisplaySpec(card), { kind: 'digits', text: '08.00', narrowHundreds: false })
 
     const landing = createInitialState('landing')
     assert.equal(landing.mode, 'challenge')
     assert.equal(landing.phase, 'idle')
-    assert.equal(landing.targetSeconds, 10)
+    assert.equal(landing.targetSeconds, 8)
     assert.equal(landing.maxSeconds, 120)
   })
 })
 
 describe('待开局配置、边界钳制、窄百位与同值幂等', () => {
-  it('切换模式保留当前目标时长，且重复选中同一模式返回同一状态引用', () => {
+  it('切换模式分别记住目标时长，且重复选中同一模式返回同一状态引用', () => {
     const s1 = setTargetSeconds(createInitialState('card'), 37)
     const s2 = selectMode(s1, 'bomb')
     assert.equal(s2.mode, 'bomb')
-    assert.equal(s2.targetSeconds, 37)
+    assert.equal(s2.targetSeconds, 10)
+    const back = selectMode(setTargetSeconds(s2, 60), 'challenge')
+    assert.equal(back.targetSeconds, 37)
+    assert.equal(selectMode(back, 'bomb').targetSeconds, 60)
 
     const s3 = selectMode(s2, 'bomb')
     assert.equal(s3, s2)
@@ -183,7 +185,7 @@ describe('计时挑战隐藏规则、数字柔闪、静态横线与 7 档结算'
       const stopped = pressPrimary(running, 205340)
       assert.equal(stopped.result?.actualSecondsText, '205.34')
       assert.equal(stopped.result?.deviationText, surface === 'card' ? '晚了 115.34 秒' : '晚了 85.34 秒')
-      assert.equal(getPrimaryLabel(stopped), '重置')
+      assert.equal(getPrimaryLabel(stopped), '再来一次')
 
       const reset = pressPrimary(stopped, 206000)
       assert.equal(reset.phase, 'idle')
@@ -219,28 +221,21 @@ describe('时间炸弹多人轮流暂停交接与归零爆炸', () => {
 
     const exploded = tick(run2, 31000)
     assert.equal(exploded.phase, 'exploded')
-    assert.equal(exploded.isExplosionFlashing, true)
-    assert.equal(getPrimaryLabel(exploded), '重置')
+    assert.equal(getPrimaryLabel(exploded), '再来一次')
     assert.deepEqual(getDisplaySpec(exploded), { kind: 'exploded', text: '00.00' })
 
     assert.equal(pressPrimary(exploded, 31000, 'running'), exploded)
 
-    assert.equal(tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS - 1), exploded)
-    const settled = tick(exploded, 31000 + BOMB_EXPLOSION_FLASH_MS)
-    assert.equal(settled.phase, 'exploded')
-    assert.equal(settled.isExplosionFlashing, false)
-    assert.equal(tick(settled, 35000), settled)
-
-    const reset = pressPrimary(settled, 32000, 'exploded')
+    assert.equal(tick(exploded, 35000), exploded)
+    const reset = pressPrimary(exploded, 32000, 'exploded')
     assert.equal(reset.phase, 'idle')
-    assert.equal(reset.isExplosionFlashing, false)
     assert.equal(reset.mode, 'bomb')
     assert.equal(reset.targetSeconds, 10)
   })
 })
 
 describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () => {
-  it('result 与 exploded 阶段点击另一模式直接切到目标模式 idle 并保留 targetSeconds', () => {
+  it('result 与 exploded 阶段点击另一模式直接切到目标模式 idle 并读取各自目标时长', () => {
     const runningChallenge = pressPrimary(setTargetSeconds(createInitialState('card'), 20), 1000)
     const result = pressPrimary(runningChallenge, 11000)
     assert.equal(result.phase, 'result')
@@ -248,7 +243,7 @@ describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () =>
     const switchedFromResult = selectMode(result, 'bomb')
     assert.equal(switchedFromResult.mode, 'bomb')
     assert.equal(switchedFromResult.phase, 'idle')
-    assert.equal(switchedFromResult.targetSeconds, 20)
+    assert.equal(switchedFromResult.targetSeconds, 10)
     assert.equal(switchedFromResult.pendingSwitchMode, null)
     assert.equal(switchedFromResult.result, null)
 
@@ -260,7 +255,6 @@ describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () =>
     assert.equal(switchedFromExploded.mode, 'challenge')
     assert.equal(switchedFromExploded.phase, 'idle')
     assert.equal(switchedFromExploded.targetSeconds, 20)
-    assert.equal(switchedFromExploded.isExplosionFlashing, false)
     assert.equal(switchedFromExploded.pendingSwitchMode, null)
   })
 
@@ -284,7 +278,7 @@ describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () =>
     const confirmed = confirmModeSwitch(prompting)
     assert.equal(confirmed.mode, 'bomb')
     assert.equal(confirmed.phase, 'idle')
-    assert.equal(confirmed.targetSeconds, 15)
+    assert.equal(confirmed.targetSeconds, 10)
     assert.equal(confirmed.pendingSwitchMode, null)
 
     // 时间炸弹暂停态打开确认框并确认切换
@@ -308,6 +302,5 @@ describe('Ticket 03: 全阶段模式切换与局内二次确认状态机', () =>
     const exploded = tick(prompting, 11000)
     assert.equal(exploded.phase, 'exploded')
     assert.equal(exploded.pendingSwitchMode, null)
-    assert.equal(exploded.isExplosionFlashing, true)
   })
 })
