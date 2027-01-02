@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Canvas, Text, View, type ITouchEvent } from '@tarojs/components'
 import Taro, { useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { CustomNavSpace } from '@/components/custom-nav-space'
-import { BombFeedback } from '../../../shared/time-perception/BombFeedback'
-import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared/time-perception'
+import { BombFeedback } from '../../../shared/BombFeedback'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../shared'
 import {
   LedScreenOverlay,
   type LedScreenHandle,
-} from '../../../shared/time-perception/LedScreenOverlay'
-import { SwitchModeModal } from '../../../shared/time-perception/SwitchModeModal'
-import { useGameController } from '../../../shared/time-perception/use-game-controller'
+} from '../../../shared/LedScreenOverlay'
+import { SwitchModeModal } from '../../../shared/SwitchModeModal'
+import { useGameController } from '../../../shared/use-game-controller'
 
 interface MeasuredLandingPanel {
   readonly canvas: PanelCanvas

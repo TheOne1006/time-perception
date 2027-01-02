@@ -24,7 +24,7 @@ import {
   tick,
   type Canvas2DLike,
   type PanelCanvas,
-} from '../../shared/time-perception'
+} from '../shared'
 
 function createMockCanvas(width: number, height: number) {
   let fillRectCalls = 0
