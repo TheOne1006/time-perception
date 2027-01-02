@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { cardContentLayout, cardRightInset } from '../../opencard/src/pages/index/safe-area'
-import { computeLayout, getHitZones } from '../../shared/time-perception'
+import { cardContentLayout, cardRightInset } from '../opencard/src/pages/index/safe-area'
+import { computeLayout, getHitZones } from '../shared'
 
 function host(width: number, barTop: number) {
   return {

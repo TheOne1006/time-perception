@@ -39,7 +39,7 @@ class PreviewTest(unittest.TestCase):
         files = preview.snapshot('HEAD')
         self.assertIn('opencard/src/pages/index/index.tsx', files)
         self.assertIn('src/pages/index/index.tsx', files)
-        self.assertIn('shared/time-perception/use-game-controller.ts', files.keys())
+        self.assertIn('shared/use-game-controller.ts', files.keys())
         for name in ('.agents', '.github', '.dycard', 'README.md', 'docs', '.scratch', 'tests'):
             self.assertFalse(preview.managed(name))
         with self.assertRaises(ValueError):

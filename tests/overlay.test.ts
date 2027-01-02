@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { createRequire } from 'node:module'
 import { act, createElement, useRef, type ReactNode } from 'react'
-import { computeLayout, createInitialState, pressPrimary, setTargetSeconds, type Surface } from '../../shared/time-perception'
-import type { LedScreenHandle } from '../../shared/time-perception/LedScreenOverlay'
-import { useGameController } from '../../shared/time-perception/use-game-controller'
+import { computeLayout, createInitialState, pressPrimary, setTargetSeconds, type Surface } from '../shared'
+import type { LedScreenHandle } from '../shared/LedScreenOverlay'
+import { useGameController } from '../shared/use-game-controller'
 
 // 与控制器用例一样挂载到 Taro。Node 没有浏览器组件和 CSS 加载器，记录实际提交给 Text 的字形。
 Object.assign(globalThis, {
@@ -35,9 +35,9 @@ const { LedScreenOverlay, SwitchModeModal, BombFeedback } = withoutCSS(() => {
   require.cache[components] = { exports: { View: 'view', Text }, loaded: true } as NodeModule
   try {
     return {
-      BombFeedback: require('../../shared/time-perception/BombFeedback').BombFeedback,
-      LedScreenOverlay: require('../../shared/time-perception/LedScreenOverlay').LedScreenOverlay,
-      SwitchModeModal: require('../../shared/time-perception/SwitchModeModal').SwitchModeModal,
+      BombFeedback: require('../shared/BombFeedback').BombFeedback,
+      LedScreenOverlay: require('../shared/LedScreenOverlay').LedScreenOverlay,
+      SwitchModeModal: require('../shared/SwitchModeModal').SwitchModeModal,
     }
   } finally {
     if (savedComponents) require.cache[components] = savedComponents
@@ -180,7 +180,7 @@ it('超时结算显示完整整数及小数，重置后不残留额外高位', t
 it('卡面在安全区暂不可用时关闭热区，恢复后面板与入口等宽，确认框拦截跳转', t => {
   t.mock.timers.enable()
   const container = document.createElement('view')
-  const entry = require.resolve('../../opencard/src/pages/index/index')
+  const entry = require.resolve('../opencard/src/pages/index/index')
   const cardRequire = createRequire(entry)
   // 作品卡与落地页各有一份 React，挂载测试共用同一份渲染器。
   function replace(id: string, exports: unknown) {

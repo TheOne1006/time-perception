@@ -8,7 +8,7 @@
    - 静态外壳（含切角底板、侧灯与黑色数字窗底框）仅在初始化时绘制。时间炸弹改为连续五次闪光后，若反复切换外壳配色会引起整板重画，因此改用独立图层切换透明度，热区保留在上方。
    - 模式拨片、中央状态/预设区、底部主键各自维护状态快照，仅在对应区域变化（含两端主键按压回弹）时局部重画该区，兼容 OpenCard 受限 Canvas 2D 子集（无 `Path2D`、无 `Canvas.requestAnimationFrame`、无 SVG）。
 2. **内嵌 DSEG7 TTF 字体子集**：
-   - 选用开源 `DSEG7Classic-Bold.ttf`（v0.46，SIL OFL 1.1），经 `fontTools` 裁剪为仅含 `0123456789.- !` 的极简子集（约 **2.3 KB**），以 `data:font/ttf;base64,...` 内嵌于 `shared/time-perception/dseg7-font.css`。
+   - 选用开源 `DSEG7Classic-Bold.ttf`（v0.46，SIL OFL 1.1），经 `fontTools` 裁剪为仅含 `0123456789.- !` 的极简子集（约 **2.3 KB**），以 `data:font/ttf;base64,...` 内嵌于 `shared/dseg7-font.css`。
    - 兼容 OpenCard Android 对 `.ttf` 的要求（不依赖受限的 `.woff`/`.woff2`），无外网请求、无冷启动 FOUT 闪烁。
 3. **暗段底影、常驻窄百位 `1` 与按位更新**：
    - 底层常驻 `#102443` 的 `88.88` 作为熄灭态数码管底影，前景叠加真实数位。

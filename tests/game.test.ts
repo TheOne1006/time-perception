@@ -20,7 +20,7 @@ import {
   setTargetSeconds,
   shouldEmitLiveReadout,
   tick,
-} from '../../shared/time-perception'
+} from '../shared'
 
 describe('公共核心目录与双端初始配置', () => {
   it('卡面与落地页共享五档预设，目标时长上限分别为 90 秒和 120 秒', () => {
