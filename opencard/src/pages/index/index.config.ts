@@ -1,4 +1,4 @@
 export default definePageConfig({
-  navigationBarTitleText: '时间感知',
+  navigationBarTitleText: '测测你的时间直觉',
   renderOptions: { lynx: { enableCanvas: true } },
 })

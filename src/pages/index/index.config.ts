@@ -1,5 +1,5 @@
 export default definePageConfig({
   navigationStyle: 'custom',
-  navigationBarTitleText: '时间感知',
+  navigationBarTitleText: '测测你的时间直觉',
   navigationBarTextStyle: 'white'
 })

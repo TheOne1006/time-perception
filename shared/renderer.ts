@@ -312,13 +312,16 @@ function drawModeRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): vo
   ctx.save()
   const t = mode.y + 10
   const u = mode.y + mode.height - 11
-  const slope = (u - t) * 0.38
-  plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
-  poly(ctx, bomb ? KEY : CYAN, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
-  poly(ctx, bomb ? CYAN : KEY, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
-  const titleSize = Math.min(55, mode.height * 0.51)
-  drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? WHITE : INK)
-  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? INK : WHITE)
+  const slope = (u - t) * 0.34
+  plate(ctx, INK, 41, mode.y, 543, mode.height, 34)
+  poly(ctx, bomb ? KEY : CYAN, [51, t + 28, 79, t, 307 + slope, t, 307 - slope, u, 75, u, 51, u - 24])
+  poly(ctx, bomb ? CYAN : KEY, [318 + slope, t, 546, t, 574, t + 28, 574, u - 24, 550, u, 318 - slope, u])
+  const titleSize = Math.min(46, mode.height * 0.46)
+  drawLabel(ctx, '计时挑战', 180, (t + u) / 2 + 2, titleSize, bomb ? WHITE : INK)
+  drawLabel(ctx, '时间炸弹', 446, (t + u) / 2 + 2, titleSize, bomb ? INK : WHITE)
+  plate(ctx, INK, 594, mode.y, 115, mode.height, 26)
+  plate(ctx, KEY, 602, mode.y + 8, 99, mode.height - 23, 20)
+  drawLabel(ctx, '?', 652, mode.y + (mode.height - 11) / 2, Math.min(48, mode.height * 0.48), CYAN, 'regular')
   ctx.restore()
 }
 
@@ -474,14 +477,14 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   return {
     box,
     getHitZones(state: GameState) {
-      return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface, state.pendingSwitchMode)
+      return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface, state.pendingSwitchMode, state.rulesModalMode)
     },
     dispose: motion.stop,
     releasePrimary() {
       if (lastState) motion.release(getPrimaryLabel(lastState))
     },
     setPrimaryPressed(pressed: boolean): RenderKind {
-      if (!lastState || lastState.pendingSwitchMode !== null) return 'none'
+      if (!lastState || lastState.pendingSwitchMode !== null || lastState.rulesModalMode !== null) return 'none'
       const label = getPrimaryLabel(lastState)
       if (pressed) {
         if (motion.held()) return 'none'
@@ -526,7 +529,7 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
         dirty = true
       }
 
-      if (state.mode !== lastState.mode || state.pendingSwitchMode !== null || state.phase === 'exploded') {
+      if (state.mode !== lastState.mode || state.pendingSwitchMode !== null || state.rulesModalMode !== null || state.phase === 'exploded') {
         motion.stop()
         if (paintedOffset !== 0 || paintedLabel !== label) {
           paintPrimary(label, 0)

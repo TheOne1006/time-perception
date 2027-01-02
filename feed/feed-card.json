@@ -1,15 +1,15 @@
 {
   "AppID": "tt77290194e96f1e3301",
   "CardAppID": "tt270151bcb9474e2c22",
-  "PlanName": "信息流推荐 - 初始兴趣卡",
+  "PlanName": "休闲互动挑战 - 时间感知双模式读秒投放计划",
   "TemplateType": 5,
   "TemplateStyleType": 6,
   "DataFetchMode": "dynamic",
   "CardBackgroundUrl": "https://lf-aihub.douyinpic.com/obj/developer/card_7703969601052379938_ext/ba2ef9c2f076.png",
   "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7703969601052379938_ext/a1a7e4139985.mp3",
-  "Button": "查看表盘",
-  "RecommendReasonPrefix": "挑战",
-  "RecommendReasonSuffix": "时间感知",
+  "Button": "立即挑战",
+  "RecommendReasonPrefix": "凭直觉",
+  "RecommendReasonSuffix": "掐准目标秒数",
   "PrimaryColor": "#093534",
   "ContentInfoList": [
     {

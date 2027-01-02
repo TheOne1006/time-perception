@@ -4,22 +4,17 @@ import {
   useCardSafeArea,
   type CardSafeArea,
 } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
-import { Canvas, Text, View } from '@tarojs/components'
+import { Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
 import { BombFeedback } from '../../../../shared/BombFeedback'
-import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared'
-import {
-  LedScreenOverlay,
-  type LedScreenHandle,
-} from '../../../../shared/LedScreenOverlay'
-import { SwitchModeModal } from '../../../../shared/SwitchModeModal'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas } from '../../../../shared'
+import { GameStage, type MeasuredGamePanel } from '../../../../shared/GameStage'
+import type { LedScreenHandle } from '../../../../shared/LedScreenOverlay'
 import { useGameController } from '../../../../shared/use-game-controller'
 import { cardContentLayout } from './safe-area'
 import './index.css'
 
-interface MeasuredPanel {
-  readonly canvas: PanelCanvas
-  readonly renderer: PanelRenderer
+interface MeasuredPanel extends MeasuredGamePanel {
   readonly area: CardSafeArea | null
 }
 
@@ -176,34 +171,24 @@ export default function IndexPage() {
   return (
     <View id="card-slot" className="widget-root">
       <View id="card-body" className="widget-body widget-adaptive" style={contentStyle} __lynx_timing_flag="__lynx_timing_actual_fmp">
-        <Canvas className="mecha-canvas" type="2d" id="mecha" />
-        {BOMB_EXPLOSION.fullScreen ? null : feedback}
-        {panel ? (
-          <LedScreenOverlay
-            ref={ledRef}
-            box={panel.renderer.box}
-            width={panel.canvas.width}
-            height={panel.canvas.height}
-            state={state}
-          />
-        ) : null}
-        {panel && state.pendingSwitchMode !== null ? (
-          <SwitchModeModal
-            box={panel.renderer.box}
-            width={panel.canvas.width}
-            targetMode={state.pendingSwitchMode}
-          />
-        ) : null}
-        {failed ? <Text className="mecha-error">画面加载失败，请重新打开</Text> : null}
-        {hitZones.map(({ id, label, style, action }) => (
-          <View key={id} className="mecha-key" ariaLabel={label} style={style} onClick={() => handleAction(action)} />
-        ))}
+        <GameStage
+          canvasClassName="mecha-canvas"
+          errorClassName="mecha-error"
+          hitZoneClassName="mecha-key"
+          ledRef={ledRef}
+          panel={panel}
+          state={state}
+          failed={failed}
+          feedback={feedback}
+          hitZones={hitZones}
+          onAction={handleAction}
+        />
       </View>
       <View className="entry-row" style={contentStyle}>
         <View
           className="landing-entry"
           ariaLabel="进入完整表盘"
-          onClick={interactive && state.pendingSwitchMode === null ? handleOpenLanding : undefined}
+          onClick={interactive && state.pendingSwitchMode === null && state.rulesModalMode === null ? handleOpenLanding : undefined}
         >
           <Text className="landing-entry-text">进入完整表盘（最高 120 秒）›</Text>
         </View>
