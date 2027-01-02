@@ -71,7 +71,7 @@
   - `python3 -B .github/test_preview.py`（沙箱同步与锁文件漂移保护测试）
   - `pnpm exec tsc --noEmit` 与 `pnpm --dir opencard exec tsc --noEmit`
   - `pnpm run lint`、`pnpm --dir opencard run lint`、`pnpm run validate-feed-card`
-  - `node --import tsx --test tests/time-perception/*.test.ts`
+  - `node --import tsx --test tests/*.test.ts`
   - `pnpm --dir opencard run build`、`pnpm run build`、`pnpm run build:tt`、`pnpm run check-routes`
 - **抖音沙箱双端（iOS / Android）真机核对项**：
   - `343 × 300` 与 `370 × 442` 两档卡槽下右侧互动栏避让间距、底部入口对齐及轻微半透明圆角底板融合效果（若真机出现明显深色矩形则回退透明底板）。

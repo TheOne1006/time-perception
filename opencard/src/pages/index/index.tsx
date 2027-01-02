@@ -6,14 +6,14 @@ import {
 } from '@open-dy/vibecoding-sdk-opencard/interest-card/runtime/opencard'
 import { Canvas, Text, View } from '@tarojs/components'
 import { useCardTaro, useDidHide, useDidShow, useReady } from '@tarojs/taro'
-import { BombFeedback } from '../../../../shared/time-perception/BombFeedback'
-import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared/time-perception'
+import { BombFeedback } from '../../../../shared/BombFeedback'
+import { BOMB_EXPLOSION, createPanelRenderer, type PanelCanvas, type PanelRenderer } from '../../../../shared'
 import {
   LedScreenOverlay,
   type LedScreenHandle,
-} from '../../../../shared/time-perception/LedScreenOverlay'
-import { SwitchModeModal } from '../../../../shared/time-perception/SwitchModeModal'
-import { useGameController } from '../../../../shared/time-perception/use-game-controller'
+} from '../../../../shared/LedScreenOverlay'
+import { SwitchModeModal } from '../../../../shared/SwitchModeModal'
+import { useGameController } from '../../../../shared/use-game-controller'
 import { cardContentLayout } from './safe-area'
 import './index.css'
 

@@ -4,7 +4,7 @@
 
 ## 现行渲染架构
 
-按 [ADR-0004](docs/adr/0004-dseg7-font-led-overlay-and-dom-modal.md) 与 [AGENTS.md](AGENTS.md) 渲染性能原则，两端共享 `shared/time-perception/` 的三层分治渲染链路：
+按 [ADR-0004](adr/0004-dseg7-font-led-overlay-and-dom-modal.md) 与 [AGENTS.md](../AGENTS.md) 渲染性能原则，两端共享 `shared/` 的三层分治渲染链路：
 
 1. **单张 Canvas 2D 低频脏区渲染（`renderer.ts`）**：
    - 静态机甲外壳与黑色数字窗底框仅在创建渲染器时绘制。时间炸弹归零后，独立图层闪红 5 次，期间不触发 Canvas 重画。
@@ -23,10 +23,10 @@
 | 场景 | 前 3 秒实时样本（`LedScreenOverlay`） | 页面根组件额外重渲染 | Canvas 周期重绘 | 隐藏期 / 待机 / 暂停周期定时器 |
 | --- | --- | --- | --- | --- |
 | 计时挑战（目标 `≤ 6` 秒） | `0` 次（开局即静态 `--.--`） | `0` 次 | `0` 次 | `0` 个 |
-| 计时挑战（目标 `> 6` 秒） | 最多约 `90` 次（`33ms` 步进，含 [ADR-0003](docs/adr/0003-static-led-dash-and-breath-fadeout.md) 两次轻闪与末段 `305ms` 交叉渐变） | `0` 次（仅满 `3.00s` 提交一次隐藏态） | `0` 次 | 满 `3.00s` 后 `0` 个 |
+| 计时挑战（目标 `> 6` 秒） | 最多约 `90` 次（`33ms` 步进，含 [ADR-0003](adr/0003-static-led-dash-and-breath-fadeout.md) 两次轻闪与末段 `305ms` 交叉渐变） | `0` 次（仅满 `3.00s` 提交一次隐藏态） | `0` 次 | 满 `3.00s` 后 `0` 个 |
 | 时间炸弹（运行 / 暂停交接 / 归零） | `0` 次（运行与暂停全程静态 `--.--`） | `0` 次 | `0` 次（状态切换与主键反馈按需更新） | 运行中仅保留归零定时器。归零后图层逐次安排亮灭，最多一个待执行定时器 |
 
 ## 验证覆盖与真机边界
 
-- **本地自动化验证**：[overlay.test.ts](tests/time-perception/overlay.test.ts)、[controller.test.ts](tests/time-perception/controller.test.ts)、[renderer.test.ts](tests/time-perception/renderer.test.ts)、[game.test.ts](tests/time-perception/game.test.ts) 与 [safe-area.test.ts](tests/time-perception/safe-area.test.ts) 使用模拟时钟、模拟画布与 Taro 测试渲染器核对了末位按位提交、同值零重画、根组件零周期刷新、弹窗遮挡停刷与跨 3 秒恢复、切后台清理及动态安全区稳定门槛。
+- **本地自动化验证**：[overlay.test.ts](../tests/overlay.test.ts)、[controller.test.ts](../tests/controller.test.ts)、[renderer.test.ts](../tests/renderer.test.ts)、[game.test.ts](../tests/game.test.ts) 与 [safe-area.test.ts](../tests/safe-area.test.ts) 使用模拟时钟、模拟画布与 Taro 测试渲染器核对了末位按位提交、同值零重画、根组件零周期刷新、弹窗遮挡停刷与跨 3 秒恢复、切后台清理及动态安全区稳定门槛。
 - **真机指标说明**：本地测试不替代手机 GPU 绘制调用、帧回调间隔 P95、宿主内存与冷启动耗时采集；发布前须在抖音沙箱及 iOS / Android 真机复核 `343 × 300` 与 `370 × 442` 两档卡槽下的字体呈现与触控响应。

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { act, createElement } from 'react'
-import { type Surface } from '../../shared/time-perception'
-import { useGameController } from '../../shared/time-perception/use-game-controller'
+import { type Surface } from '../shared'
+import { useGameController } from '../shared/use-game-controller'
 
 // Node 没有 Taro 编译器注入的 DOM 功能开关。用项目自带的渲染器挂载真实控制器。
 Object.assign(globalThis, {
