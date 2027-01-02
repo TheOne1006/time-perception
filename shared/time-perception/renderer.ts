@@ -1,3 +1,4 @@
+import { createPrimaryMotion, PRIMARY_PRESS_OFFSET } from './primary-motion'
 import { PRESET_SECONDS } from './config'
 import {
   getPrimaryLabel,
@@ -20,7 +21,7 @@ const WHITE = '#ffffff'
 const LED_ALERT = '#ff2a2a'
 const PRIMARY_RED = '#fc1c23'
 export const PRIMARY_AMBER = '#ff8a00'
-export const PRIMARY_PRESS_OFFSET = 5
+export { PRIMARY_PRESS_OFFSET }
 
 export interface PrimaryButtonTheme {
   readonly background: string
@@ -33,7 +34,7 @@ export const PRIMARY_BUTTON_COLORS: Readonly<Record<PrimaryButtonLabel, PrimaryB
   停止: { background: PRIMARY_RED, textColor: WHITE, pressedOverlayAlpha: 0.16 },
   暂停: { background: PRIMARY_AMBER, textColor: INK, pressedOverlayAlpha: 0.2 },
   继续: { background: CYAN, textColor: INK, pressedOverlayAlpha: 0.22 },
-  重置: { background: KEY, textColor: WHITE, pressedOverlayAlpha: 0.16 },
+  再来一次: { background: KEY, textColor: WHITE, pressedOverlayAlpha: 0.16 },
 }
 
 export interface Canvas2DLike {
@@ -254,7 +255,7 @@ function drawCenterStatusRow(
   drawLabel(ctx, text, textCx, centerY + 1, fontSize, color, 'regular')
 }
 
-function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): void {
+function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox): void {
   const { h, mode, screen, start } = box
   ctx.save()
   // 仅清理画布，卡面与入口已按卡槽避让后的净宽排布。
@@ -276,8 +277,8 @@ function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): 
       4, a + 32, 29, a, 8, a - 30, 8, 55,
     ])
   }
-  shell(flashing ? '#b8323e' : '#8da9cf', 0)
-  shell(flashing ? '#fff0f2' : WHITE, 17)
+  shell('#8da9cf', 0)
+  shell(WHITE, 17)
 
   const stripe = mode.y - 10
   for (const x of [588, 627]) {
@@ -289,16 +290,16 @@ function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): 
   const sy = screen.y
   const sh = screen.height
   plate(ctx, INK, 47, sy, 656, sh, 40)
-  plate(ctx, flashing ? '#7a111a' : '#243e71', 52, sy + 5, 646, sh - 10, 37)
+  plate(ctx, '#243e71', 52, sy + 5, 646, sh - 10, 37)
   // LED 数字窗黑底（实际数字由叠加的 DSEG7 <Text> 叶子层渲染）
   const screenPlate = getScreenPlate(box)
-  plate(ctx, flashing ? '#2c0205' : '#000000', screenPlate.x, screenPlate.y, screenPlate.width, screenPlate.height, 33)
+  plate(ctx, '#000000', screenPlate.x, screenPlate.y, screenPlate.width, screenPlate.height, 33)
   for (const edge of [0, 750]) {
     ctx.save()
     ctx.translate(edge, sy + sh * 0.52)
     ctx.scale(edge ? -1 : 1, Math.min(1, sh / 230))
     poly(ctx, INK, [14, -77, 37, -53, 37, 53, 14, 77])
-    poly(ctx, flashing ? PRIMARY_RED : CYAN, [19, -64, 32, -50, 32, 50, 19, 64])
+    poly(ctx, CYAN, [19, -64, 32, -50, 32, 50, 19, 64])
     ctx.restore()
   }
   ctx.restore()
@@ -307,19 +308,17 @@ function drawStaticShell(ctx: Canvas2DLike, box: LayoutBox, flashing: boolean): 
 function drawModeRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
   const { mode } = box
   const bomb = state.mode === 'bomb'
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
 
   ctx.save()
   const t = mode.y + 10
   const u = mode.y + mode.height - 11
   const slope = (u - t) * 0.38
   plate(ctx, INK, 41, mode.y, 668, mode.height, 36)
-  const selectedBg = flashing ? PRIMARY_RED : CYAN
-  poly(ctx, bomb ? KEY : selectedBg, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
-  poly(ctx, bomb ? selectedBg : KEY, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
+  poly(ctx, bomb ? KEY : CYAN, [51, t + 32, 83, t, 369 + slope, t, 369 - slope, u, 78, u, 51, u - 27])
+  poly(ctx, bomb ? CYAN : KEY, [381 + slope, t, 667, t, 699, t + 32, 699, u - 27, 672, u, 381 - slope, u])
   const titleSize = Math.min(55, mode.height * 0.51)
   drawLabel(ctx, '计时挑战', 216, (t + u) / 2 + 2, titleSize, bomb ? WHITE : INK)
-  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? (flashing ? WHITE : INK) : WHITE)
+  drawLabel(ctx, '时间炸弹', 550, (t + u) / 2 + 2, titleSize, bomb ? INK : WHITE)
   ctx.restore()
 }
 
@@ -327,13 +326,12 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
   const { dial, preset } = box
   const bomb = state.mode === 'bomb'
   const exploded = state.phase === 'exploded'
-  const flashing = exploded && state.isExplosionFlashing
   const bayY = dial.y
   const bayH = preset.y + preset.height - dial.y
 
   ctx.save()
   if (clearBackground) {
-    plate(ctx, flashing ? '#fff0f2' : WHITE, 24, bayY - 2, 702, bayH + 4, 8)
+    plate(ctx, WHITE, 24, bayY - 2, 702, bayH + 4, 8)
   }
 
   if (state.phase === 'idle') {
@@ -366,7 +364,7 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
     })
   } else {
     plate(ctx, INK, 41, bayY, 668, bayH, 26)
-    plate(ctx, flashing ? '#3d0810' : '#0b1429', 49, bayY + 8, 652, bayH - 16, 20)
+    plate(ctx, '#0b1429', 49, bayY + 8, 652, bayH - 16, 20)
 
     if (state.phase === 'result' && state.result) {
       const line1Y = bayY + bayH * 0.35
@@ -377,7 +375,7 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
       const line1Y = bayY + bayH * 0.36
       const line2Y = bayY + bayH * 0.72
       drawLabel(ctx, '💥 BOOM!', 375, line1Y, Math.min(50, bayH * 0.3), LED_ALERT, 'regular')
-      drawLabel(ctx, '当前玩家出局', 375, line2Y, Math.min(42, bayH * 0.24), WHITE, 'regular')
+      drawLabel(ctx, '时间到', 375, line2Y, Math.min(42, bayH * 0.24), WHITE, 'regular')
     } else if (state.phase === 'paused') {
       drawCenterStatusRow(ctx, bayY, bayH, 'pause', '已暂停', CYAN)
     } else if (bomb) {
@@ -392,22 +390,21 @@ function drawCenterRegion(ctx: Canvas2DLike, box: LayoutBox, state: GameState, c
 function drawPrimaryRegion(
   ctx: Canvas2DLike,
   box: LayoutBox,
-  state: GameState,
-  pressed = false,
+  label: PrimaryButtonLabel,
+  offset = 0,
   clearBackground = false,
 ): void {
   const { start } = box
   const py = start.y
   const ph = start.height
-  const label = getPrimaryLabel(state)
   const theme = PRIMARY_BUTTON_COLORS[label]
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
-  const offset = pressed ? PRIMARY_PRESS_OFFSET : 0
-  const capColor = pressed ? blendColor(WHITE, theme.background, theme.pressedOverlayAlpha) : theme.background
+  const capColor = offset > 0
+    ? blendColor(WHITE, theme.background, theme.pressedOverlayAlpha * offset / PRIMARY_PRESS_OFFSET)
+    : theme.background
 
   ctx.save()
   if (clearBackground) {
-    plate(ctx, flashing ? '#fff0f2' : WHITE, 54, py - 2, 642, ph + 4, 8)
+    plate(ctx, WHITE, 54, py - 2, 642, ph + 4, 8)
   }
   plate(ctx, INK, 58, py + offset, 634, ph - offset, 43)
   plate(ctx, capColor, 68, py + 8 + offset, 614, ph - 30, 36)
@@ -415,43 +412,37 @@ function drawPrimaryRegion(
   ctx.save()
   ctx.translate(375, py + ph / 2 - 9 + offset)
   ctx.scale(1.18, 1)
-  drawLabel(ctx, label, 0, 0, Math.min(104, (ph - 30) * 0.74), theme.textColor)
+  drawLabel(ctx, label, 0, 0, Math.min(label.length > 2 ? 88 : 104, (ph - 30) * 0.74), theme.textColor)
   ctx.restore()
   ctx.restore()
 }
 
 export function drawMechaFull(ctx: Canvas2DLike, box: LayoutBox, state: GameState): void {
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing
-  drawStaticShell(ctx, box, flashing)
+  drawStaticShell(ctx, box)
   drawModeRegion(ctx, box, state)
   drawCenterRegion(ctx, box, state, false)
-  drawPrimaryRegion(ctx, box, state, false, false)
+  drawPrimaryRegion(ctx, box, getPrimaryLabel(state))
 }
 
 function modeRegionKey(state: GameState): string {
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
-  return `${state.mode}|${flashing}`
+  return state.mode
 }
 
 function centerRegionKey(state: GameState): string {
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
   if (state.phase === 'idle') {
-    return `idle|${state.targetSeconds}|${flashing}`
+    return `idle|${state.targetSeconds}`
   }
   const resultKey = state.result ? `${state.result.deviationText}|${state.result.rating.display}` : ''
-  return `${state.phase}|${state.mode}|${state.targetSeconds}|${flashing}|${resultKey}`
-}
-
-function primaryRegionKey(state: GameState): string {
-  const flashing = state.phase === 'exploded' && state.isExplosionFlashing ? 1 : 0
-  return `${getPrimaryLabel(state)}|${flashing}`
+  return `${state.phase}|${state.mode}|${state.targetSeconds}|${resultKey}`
 }
 
 export interface PanelRenderer {
   readonly box: LayoutBox
   getHitZones(state: GameState): HitZone[]
-  render(state: GameState): RenderKind
+  render(state: GameState, clickedAt?: number): RenderKind
   setPrimaryPressed(pressed: boolean): RenderKind
+  releasePrimary(): void
+  dispose(): void
 }
 
 /**
@@ -468,48 +459,59 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
   ctx.scale(node.width / 750, node.height / box.h)
 
   let lastState: GameState | null = null
-  let lastShellFlashing: boolean | null = null
   let lastModeKey: string | null = null
   let lastCenterKey: string | null = null
-  let lastPrimaryKey: string | null = null
-  let primaryPressed = false
+  let paintedLabel: PrimaryButtonLabel | undefined
+  let paintedOffset = 0
+  const paintPrimary = (label: PrimaryButtonLabel, offset: number) => {
+    if (paintedLabel === label && paintedOffset === offset) return
+    drawPrimaryRegion(ctx, box, label, offset, true)
+    paintedLabel = label
+    paintedOffset = offset
+  }
+  const motion = createPrimaryMotion(paintPrimary)
 
   return {
     box,
     getHitZones(state: GameState) {
       return getHitZones(box, state.phase, getPrimaryLabel(state), state.surface, state.pendingSwitchMode)
     },
+    dispose: motion.stop,
+    releasePrimary() {
+      if (lastState) motion.release(getPrimaryLabel(lastState))
+    },
     setPrimaryPressed(pressed: boolean): RenderKind {
-      if (!lastState || primaryPressed === pressed || lastState.pendingSwitchMode !== null) {
-        return 'none'
+      if (!lastState || lastState.pendingSwitchMode !== null) return 'none'
+      const label = getPrimaryLabel(lastState)
+      if (pressed) {
+        if (motion.held()) return 'none'
+        motion.press(label)
+      } else {
+        motion.stop()
+        if (paintedOffset === 0 && paintedLabel === label) return 'none'
+        paintPrimary(label, 0)
       }
-      primaryPressed = pressed
-      drawPrimaryRegion(ctx, box, lastState, primaryPressed, true)
       return 'partial'
     },
-    render(state: GameState): RenderKind {
+    render(state: GameState, clickedAt?: number): RenderKind {
       if (lastState === state) return 'none'
 
-      const flashing = state.phase === 'exploded' && state.isExplosionFlashing
-      const needFullShell = lastState === null || lastShellFlashing !== flashing
-
-      if (needFullShell) {
-        primaryPressed = false
-        drawStaticShell(ctx, box, flashing)
+      if (lastState === null) {
+        drawStaticShell(ctx, box)
         drawModeRegion(ctx, box, state)
         drawCenterRegion(ctx, box, state, false)
-        drawPrimaryRegion(ctx, box, state, false, false)
+        drawPrimaryRegion(ctx, box, getPrimaryLabel(state))
         lastState = state
-        lastShellFlashing = flashing
         lastModeKey = modeRegionKey(state)
         lastCenterKey = centerRegionKey(state)
-        lastPrimaryKey = primaryRegionKey(state)
+        paintedLabel = getPrimaryLabel(state)
         return 'full'
       }
 
       const nextModeKey = modeRegionKey(state)
       const nextCenterKey = centerRegionKey(state)
-      const nextPrimaryKey = primaryRegionKey(state)
+      const label = getPrimaryLabel(state)
+      const previous = getPrimaryLabel(lastState)
       let dirty = false
 
       if (nextModeKey !== lastModeKey) {
@@ -524,10 +526,19 @@ export function createPanelRenderer({ node, width, height }: PanelCanvas): Panel
         dirty = true
       }
 
-      if (nextPrimaryKey !== lastPrimaryKey || (primaryPressed && state.pendingSwitchMode !== null)) {
-        primaryPressed = false
-        drawPrimaryRegion(ctx, box, state, false, true)
-        lastPrimaryKey = nextPrimaryKey
+      if (state.mode !== lastState.mode || state.pendingSwitchMode !== null || state.phase === 'exploded') {
+        motion.stop()
+        if (paintedOffset !== 0 || paintedLabel !== label) {
+          paintPrimary(label, 0)
+          dirty = true
+        }
+      } else if (label !== previous) {
+        if (clickedAt !== undefined) {
+          motion.click(paintedLabel ?? previous, label, clickedAt)
+        } else {
+          motion.stop()
+          paintPrimary(label, 0)
+        }
         dirty = true
       }
 

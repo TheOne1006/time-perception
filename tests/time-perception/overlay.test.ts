@@ -31,10 +31,11 @@ function withoutCSS<T>(load: () => T): T {
   }
 }
 
-const { LedScreenOverlay, SwitchModeModal } = withoutCSS(() => {
+const { LedScreenOverlay, SwitchModeModal, BombFeedback } = withoutCSS(() => {
   require.cache[components] = { exports: { View: 'view', Text }, loaded: true } as NodeModule
   try {
     return {
+      BombFeedback: require('../../shared/time-perception/BombFeedback').BombFeedback,
       LedScreenOverlay: require('../../shared/time-perception/LedScreenOverlay').LedScreenOverlay,
       SwitchModeModal: require('../../shared/time-perception/SwitchModeModal').SwitchModeModal,
     }
@@ -285,4 +286,53 @@ it('卡面在安全区暂不可用时关闭热区，恢复后面板与入口等�
   act(() => t.mock.timers.tick(5000))
   assert.deepEqual(painted, [])
   assert.equal(open(), undefined)
+})
+
+it('爆炸仅闪五次、只响一次，闪烁不触发父组件刷新且中断会释放音频', t => {
+  t.mock.timers.enable()
+  const container = document.createElement('view')
+  const player = { src: '', volume: 0, obeyMuteSwitch: false, play: t.mock.fn(), destroy: t.mock.fn() }
+  const host = { createInnerAudioContext: t.mock.fn(() => player) }
+  let renders = 0
+  function Panel({ exploded }: { exploded: boolean }) {
+    renders++
+    return createElement(BombFeedback, { host, exploded })
+  }
+  const mount = (exploded: boolean) => act(() => {
+    render(createElement(Panel, { exploded }), container)
+  })
+  const remove = () => act(() => { unmountComponentAtNode(container) })
+  mount(false)
+  assert.equal(player.play.mock.callCount(), 0)
+  mount(true)
+  assert.equal(player.play.mock.callCount(), 1)
+  assert.equal(player.obeyMuteSwitch, true)
+  assert.equal(host.createInnerAudioContext.mock.callCount(), 1)
+  for (let i = 0; i < 5; i++) {
+    assert.equal(Number(container.firstChild.style.opacity), 0.35)
+    act(() => t.mock.timers.tick(250))
+    assert.equal(Number(container.firstChild.style.opacity), 0)
+    act(() => t.mock.timers.tick(250))
+  }
+  assert.equal(Number(container.firstChild.style.opacity), 0)
+  assert.equal(renders, 2)
+  assert.equal(player.play.mock.callCount(), 1)
+  remove()
+  mount(true)
+  remove()
+  act(() => t.mock.timers.tick(3000))
+  assert.equal(container.firstChild, null)
+  assert.equal(player.destroy.mock.callCount(), 2)
+  assert.equal(player.play.mock.callCount(), 2)
+})
+
+it('音效不可用时仍闪红，结束后不再安排闪烁', t => {
+  t.mock.timers.enable()
+  const container = document.createElement('view')
+  const host = { createInnerAudioContext() { throw new Error('unavailable') } }
+  act(() => { render(createElement(BombFeedback, { host, exploded: true }), container) })
+  assert.equal(Number(container.firstChild.style.opacity), 0.35)
+  for (let i = 0; i < 11; i++) act(() => t.mock.timers.tick(250))
+  assert.equal(Number(container.firstChild.style.opacity), 0)
+  act(() => { unmountComponentAtNode(container) })
 })
